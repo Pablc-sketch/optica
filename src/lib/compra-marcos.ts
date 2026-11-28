@@ -12,9 +12,10 @@ type MarcoVendido = {
   descripcion: string | null;
   codigosVenta: string[];
   ventasActivas: number;
+  ventaId?: string;
 };
 
-type MarcoCatalogo = {
+export type MarcoCatalogo = {
   id: string;
   sku: string | null;
   marca: string | null;
@@ -23,6 +24,60 @@ type MarcoCatalogo = {
   proveedor: string | null;
   stock: number | null;
 };
+
+export type MovimientoMarco = {
+  producto_id: string;
+  tipo: string;
+  cantidad: number;
+  referencia: string | null;
+};
+
+const referenciaVenta = /^(venta|edicion_venta|anulacion_venta):(.+)$/;
+
+export function proveedorCompraMarco(proveedor: string) {
+  const nombre = proveedor.trim();
+  const clave = nombre.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  if (clave === "mercavision") return "MercaVisión";
+  if (clave === "fides") return "Fides";
+  return nombre;
+}
+
+// El saldo de inventario ya incorpora los movimientos de cada venta.
+// Las correcciones y anulaciones devuelven las unidades que correspondan.
+export function rebajasDeMarcos(movimientos: MovimientoMarco[]) {
+  const rebajas = new Map<string, number>();
+  for (const m of movimientos) {
+    const venta = referenciaVenta.exec(m.referencia ?? "")?.[2];
+    if (!venta || (m.tipo !== "salida" && m.tipo !== "entrada")) continue;
+    const clave = `${venta}:${m.producto_id}`;
+    const delta = m.tipo === "salida" ? m.cantidad : -m.cantidad;
+    rebajas.set(clave, (rebajas.get(clave) ?? 0) + delta);
+  }
+  return rebajas;
+}
+
+export function historialMercavision(productos: MarcoCatalogo[], movimientos: MovimientoMarco[]) {
+  const facturas = new Map<string, number>();
+  const porProducto = new Map<string, { comprados: number; vendidos: number }>();
+  for (const m of movimientos) {
+    const resumen = porProducto.get(m.producto_id) ?? { comprados: 0, vendidos: 0 };
+    const factura = m.tipo === "entrada" ? m.referencia?.match(/\bfactura\s+(?:n[°ºo.]\s*)?(\d+)/i)?.[1] : null;
+    if (factura) {
+      resumen.comprados += m.cantidad;
+      facturas.set(factura, (facturas.get(factura) ?? 0) + m.cantidad);
+    } else if (referenciaVenta.test(m.referencia ?? "")) {
+      if (m.tipo === "salida") resumen.vendidos += m.cantidad;
+      if (m.tipo === "entrada") resumen.vendidos -= m.cantidad;
+    }
+    porProducto.set(m.producto_id, resumen);
+  }
+  const codigos = productos.flatMap(producto => {
+    const resumen = porProducto.get(producto.id);
+    if (!producto.sku || !resumen || (!resumen.comprados && !resumen.vendidos)) return [];
+    return [{ codigo: producto.sku, saldo: producto.stock, ...resumen }];
+  }).sort((a, b) => b.vendidos - a.vendidos || a.codigo.localeCompare(b.codigo, "es", { numeric: true }));
+  return { facturas: [...facturas].sort(([a], [b]) => a.localeCompare(b, "es", { numeric: true })), codigos };
+}
 
 export type ConteoMarcos = {
   clave: string;
@@ -90,7 +145,9 @@ export function prepararCompraMarcos(
   catalogo: MarcoCatalogo[],
   conteos: ConteoMarcos[],
   proveedorSinAsignar: string,
+  movimientos?: MovimientoMarco[],
 ) {
+  const rebajas = movimientos ? rebajasDeMarcos(movimientos) : null;
   const porId = new Map(catalogo.map(p => [p.id, p]));
   const porCodigo = new Map<string, MarcoCatalogo[]>();
   for (const producto of catalogo) {
@@ -141,7 +198,14 @@ export function prepararCompraMarcos(
     const clave = huella(`${proveedor}\0${codigoNormal}`);
     const grupo = grupos.get(clave) ?? { codigo: producto?.sku ?? codigo, proveedor, producto, marcos: [], sinRebaja: 0 };
     grupo.marcos.push(marco);
-    if (!registrado) grupo.sinRebaja++;
+    if (rebajas && marco.ventaId && producto) {
+      const claveVenta = `${marco.ventaId}:${producto.id}`;
+      const descontados = rebajas.get(claveVenta) ?? 0;
+      if (descontados > 0) rebajas.set(claveVenta, descontados - 1);
+      else grupo.sinRebaja++;
+    } else if (!registrado) {
+      grupo.sinRebaja++;
+    }
     grupos.set(clave, grupo);
   }
 

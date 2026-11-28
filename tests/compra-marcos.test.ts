@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codigoEnDescripcion, prepararCompraMarcos } from "@/lib/compra-marcos";
+import { codigoEnDescripcion, historialMercavision, prepararCompraMarcos } from "@/lib/compra-marcos";
 
 const marco = {
   orden: "prueba-1", folio: 301, par: 1, sede: "Sede de prueba", propio: false,
@@ -66,4 +66,41 @@ it("usa el saldo de un código registrado aunque su proveedor esté vacío", () 
     { ...marco, producto: "pt" }, { ...marco, par: 2, producto: "pt" },
   ], [{ id: "pt", sku: "AA-123 C-2", marca: null, material: "Metal", proveedor: null, stock: -1 }], [], "Sin proveedor");
   expect(filas[0]).toMatchObject({ porComprar: 1, stock: -1, enMano: null, descripcion: "Metal" });
+});
+
+it("pide dos marcos si se vendió tres veces un código que tenía una unidad", () => {
+  const pedidos = [301, 302, 303].map(folio => ({
+    ...marco, orden: `ot-${folio}`, folio, producto: "pt", ventaId: `venta-${folio}`,
+  }));
+  const producto = { id: "pt", sku: "AA-123 C-2", marca: null, proveedor: "MercaVisión", stock: -2 };
+  const movimientos = pedidos.map(ot => ({
+    producto_id: "pt", tipo: "salida", cantidad: 1, referencia: `venta:${ot.ventaId}`,
+  }));
+  expect(prepararCompraMarcos(pedidos, [producto], [], "Sin proveedor", movimientos).filas[0])
+    .toMatchObject({ pedidos: 3, porComprar: 2 });
+  expect(prepararCompraMarcos(pedidos, [{ ...producto, stock: 0 }], [], "Sin proveedor", movimientos).filas[0])
+    .toMatchObject({ porComprar: 0 });
+});
+
+it("usa una salida una sola vez cuando una venta de dos pares dejó un marco sin rebaja", () => {
+  const pedido = { ...marco, producto: "pt", ventaId: "v-1" };
+  const catalogo = [{ id: "pt", sku: "AA-123 C-2", marca: null, proveedor: "MercaVisión", stock: 0 }];
+  const movimientos = [{ producto_id: "pt", tipo: "salida", cantidad: 1, referencia: "venta:v-1" }];
+  const { filas } = prepararCompraMarcos([pedido, { ...pedido, par: 2 }], catalogo, [], "Sin proveedor", movimientos);
+  expect(filas[0]).toMatchObject({ pedidos: 2, porComprar: 1 });
+});
+
+it("reconoce las dos compras aunque tengan varias facturas y descuenta las ventas anuladas del historial", () => {
+  const catalogo = [{ id: "pt", sku: "AA-123 C-2", marca: null, proveedor: "Mercavisión", stock: 3 }];
+  const movimiento = (tipo: string, cantidad: number, referencia: string) => ({ producto_id: "pt", tipo, cantidad, referencia });
+  const resultado = historialMercavision(catalogo, [
+    movimiento("entrada", 1, "Mercavisión factura 1181827: AA-123"),
+    movimiento("entrada", 3, "Mercavisión · Factura 1186987"),
+    movimiento("salida", 2, "venta:abc"),
+    movimiento("entrada", 1, "edicion_venta:abc"),
+    movimiento("salida", 1, "venta:def"),
+    movimiento("entrada", 1, "anulacion_venta:def"),
+  ]);
+  expect(resultado).toEqual({ facturas: [["1181827", 1], ["1186987", 3]],
+    codigos: [{ codigo: "AA-123 C-2", saldo: 3, comprados: 4, vendidos: 1 }] });
 });
