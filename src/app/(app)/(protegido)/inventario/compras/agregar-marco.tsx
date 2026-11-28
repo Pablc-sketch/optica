@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useId, useState } from "react";
 import { guardarMarcoManual, type EstadoCompraMarcos } from "@/lib/actions/compra-marcos";
 
 export type MarcoManual = {
@@ -15,7 +15,12 @@ const estadoInicial: EstadoCompraMarcos = { ok: false, mensaje: "" };
 const campo = "rounded-lg border bg-white px-2.5 py-2 text-base";
 const boton = "min-h-10 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50";
 
-export default function AgregarMarco({ fila, proveedores = [] }: { fila?: MarcoManual; proveedores?: string[] }) {
+export default function AgregarMarco({ fila, proveedores = [], proveedorFijo }: {
+  fila?: MarcoManual;
+  proveedores?: string[];
+  proveedorFijo?: string;
+}) {
+  const listaProveedores = useId();
   const [codigo, setCodigo] = useState("");
   const [proveedor, setProveedor] = useState("");
   const [cantidad, setCantidad] = useState(String(fila?.cantidad ?? 1));
@@ -39,11 +44,13 @@ export default function AgregarMarco({ fila, proveedores = [] }: { fila?: MarcoM
           Código de marco
           <input type="text" name="codigo" value={codigo} onChange={evento => setCodigo(evento.target.value)} maxLength={80} required className={campo} />
         </label>
-        <label className="grid min-w-32 flex-1 gap-1 text-sm font-semibold">
-          Proveedor
-          <input type="text" name="proveedor" value={proveedor} onChange={evento => setProveedor(evento.target.value)} list="proveedores-de-marcos" maxLength={80} required className={campo} />
-          <datalist id="proveedores-de-marcos">{proveedores.map(nombre => <option key={nombre} value={nombre} />)}</datalist>
-        </label>
+        {proveedorFijo ? <input type="hidden" name="proveedor" value={proveedorFijo} /> : (
+          <label className="grid min-w-32 flex-1 gap-1 text-sm font-semibold">
+            Proveedor
+            <input type="text" name="proveedor" value={proveedor} onChange={evento => setProveedor(evento.target.value)} list={listaProveedores} maxLength={80} required className={campo} />
+            <datalist id={listaProveedores}>{proveedores.map(nombre => <option key={nombre} value={nombre} />)}</datalist>
+          </label>
+        )}
       </>}
       <label className="grid gap-1 text-sm font-semibold">
         Cantidad
