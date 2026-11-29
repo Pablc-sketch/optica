@@ -10,7 +10,7 @@ import { hoyEnChile, fechaLegible } from '@/lib/fechas';
 import {etiquetasReparto} from '@/lib/etiquetas-reparto';
 import { pendientePersonal } from '@/lib/caja-fuentes';
 import {leerEstadoCuenta} from '@/lib/cuenta-mercadopago';
-import { efectivoDesdeConteo, prioridadCaja } from '@/lib/caja-verificada';
+import { efectivoContadoHoy, efectivoDesdeConteo } from '@/lib/caja-verificada';
 import { resumenSedeCaja, sedesDeCaja } from '@/lib/caja-operativo';
 import type { VentaParaCierre } from '@/lib/cierre-operativo';
 import ActualizarCajaMercadoPago from '@/components/actualizar-caja-mercadopago';
@@ -171,9 +171,8 @@ export default async function Caja({ searchParams }: {
     pendiente: pendientePersonal(g.monto,(movimientos.data ?? []).filter(m => m.gasto_id === g.id)) })).filter(g => g.pendiente > 0).sort((a,b) => a.fecha.localeCompare(b.fecha));
   const deudaPersonal = personales.reduce((s,g) => s+g.pendiente,0);
   const cuentaProveedor = vista === "cuadrar" ? await leerEstadoCuenta(tenantId) : undefined;
-  const efectivoVerificado=efectivoDesdeConteo(efectivo,ultimoConteo);
-  const banco = cuentaProveedor?.saldo;
-  const prioridad = prioridadCaja(efectivoVerificado, banco?.estado === "disponible" ? banco.disponible : null, deudaPersonal);
+  const efectivoDesdeUltimoConteo = efectivoDesdeConteo(efectivo, ultimoConteo);
+  const efectivoVerificado = efectivoContadoHoy(efectivo, hoyEnChile(), ultimoConteo);
   const base = pendientes.resumen;
   const p = { ...base, total: base.costos + (pendientes.impuestosPendientes ?? 0) };
 
@@ -228,7 +227,7 @@ export default async function Caja({ searchParams }: {
       <CajaHistorial key={operativoId} operativoId={operativoId} operativos={operativos.data ?? []} cobros={(cobros.data ?? []).map(c=>({...c,operativo_id:operativoPorVenta.get(c.venta_id) ?? null}))} gastos={gastos.data ?? []} retiros={retiros.data ?? []} traslados={movimientos.data ?? []} />
       </>}
       {vista==='cuadrar' && <>
-      <section className="rounded-2xl bg-white p-5 shadow-sm"><h2 className="text-lg font-bold">Cuadrar efectivo</h2><p className="mt-2 text-sm">Efectivo desde último conteo</p><p className="text-3xl font-bold tabular-nums">{efectivoVerificado===null?'Por contar':clp(efectivoVerificado)}</p><details className="mt-3 text-sm"><summary>Comparar con el libro histórico</summary><p className="mt-2">Saldo registrado: {clp(efectivo)}. La diferencia se conserva para revisar, sin inventar un gasto ni borrar movimientos.</p></details>
+      <section className="rounded-2xl bg-white p-5 shadow-sm"><h2 className="text-lg font-bold">Cuadrar efectivo</h2><p className="mt-2 text-sm">{efectivoVerificado ? "Efectivo contado hoy" : "Efectivo estimado desde el último conteo"}</p><p className="text-3xl font-bold tabular-nums">{efectivoDesdeUltimoConteo === null ? "Por contar" : clp(efectivoDesdeUltimoConteo)}</p><details className="mt-3 text-sm"><summary>Comparar con el libro histórico</summary><p className="mt-2">Saldo registrado: {clp(efectivo)}. La diferencia se conserva para revisar, sin inventar un gasto ni borrar movimientos.</p></details>
       {ultimoConteo && <p className="mt-3 text-sm">Último conteo: {clp(ultimoConteo.contado)} · diferencia entonces: {clp(ultimoConteo.contado-ultimoConteo.esperado)} · {new Date(ultimoConteo.created_at).toLocaleString('es-CL',{timeZone:'America/Santiago'})}</p>}
         <details className="mt-4"><summary className="cursor-pointer rounded-xl border px-3 py-3 font-semibold">Contar efectivo</summary><p className="my-3 text-sm text-tinta-suave">Anota lo que tienes físicamente. Si hay diferencia, revisa los movimientos.</p>
           <CajaFormulario texto="Guardar conteo"><input type="hidden" name="id" value={randomUUID()} /><input type="hidden" name="tipo" value="conteo" />
@@ -237,10 +236,10 @@ export default async function Caja({ searchParams }: {
         </details>
       </section>
       <CuentaBancaria enlaceExterno={false} tenantId={tenantId} cuenta={cuentaProveedor} registrado={{saldo:saldo.hayDigital,maquina:(t?.entro_debito ?? 0)+(t?.entro_credito ?? 0),transferencias:(t?.entro_digital ?? 0)-(t?.entro_debito ?? 0)-(t?.entro_credito ?? 0),salidas:saldo.salioDigital,comisiones:saldo.comisionTarjeta}} />
-      <details className="rounded-2xl bg-white p-4"><summary className="cursor-pointer font-semibold">Saldo tras costos registrados</summary>
-        <p className="mt-3 text-2xl font-bold tabular-nums">{deudaPersonal > 0 ? clp(0) : prioridad.paraRepartir === null ? 'Por verificar' : clp(Math.max(0, prioridad.paraRepartir - p.total))}</p>
-        <p className="mt-2 text-sm text-tinta-suave">{deudaPersonal > 0 ? 'Primero se devuelve el dinero personal.' : 'Saldo verificado menos costos registrados. El disponible para socios y ahorro está en el reparto de cada chequeo.'}</p>
-      </details>
+      <Link href="/caja#reparto" className="rounded-xl bg-white p-4 text-center font-semibold">
+        Ver saldo tras compromisos y reparto →
+        {deudaPersonal > 0 && <span className="mt-1 block text-sm font-normal text-tinta-suave">Primero se devuelve el dinero personal.</span>}
+      </Link>
       <Link href="/caja?ver=movimientos" className="rounded-xl bg-white p-4 text-center font-semibold">Revisar movimientos y diferencias →</Link>
       <Link href="/caja?ver=gastos&personal=1#adelantos-personales" className="block rounded-2xl border border-tinta/20 bg-white p-5 text-base font-semibold">Gastos personales y devoluciones →</Link>
       </>}

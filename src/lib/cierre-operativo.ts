@@ -24,6 +24,8 @@ export type VentaParaCierre = {
 export type NumerosOperativo = {
   vendido: number;
   cobrado: number;
+  cobradoDebito: number;
+  cobradoCredito: number;
   porCobrar: number;
   gastos: number;
   desglose: ReturnType<typeof desglosarCostos>;
@@ -52,6 +54,10 @@ export function numerosDeOperativo(
     pagos.filter(f).reduce((s, p) => s + p.monto, 0);
   const vendido = ventas.reduce((s, v) => s + v.total, 0);
   const cobrado = suma(() => true);
+  const cobradoDebito = suma(p => p.medio_pago === "debito");
+  const cobradoCredito = suma(p => p.medio_pago === "credito");
+  const porCobrar = ventas.reduce((total, venta) => total + Math.max(0, venta.total
+    - (venta.pagos_abonos ?? []).reduce((abonos, pago) => abonos + pago.monto, 0)), 0);
   const gastos = gastosDeOperativo(op);
   const cierre = calcularCierre({
     vendido,
@@ -60,13 +66,13 @@ export function numerosDeOperativo(
     costoMarcos: desglose.totalArmazones,
     costoOtrosProductos: desglose.totalOtros,
     gastosOperativo: gastos,
-    cobradoDebito: suma((p) => p.medio_pago === "debito"),
-    cobradoCredito: suma((p) => p.medio_pago === "credito"),
+    cobradoDebito,
+    cobradoCredito,
     pctDebito,
     pctCredito,
     comisionVendedoraPct: Number(op.comision_vendedora_pct),
     comisionVendedoraBase: op.comision_vendedora_base as BaseComision,
     ahorroPct: Number(op.ahorro_pct),
   });
-  return { vendido, cobrado, porCobrar: Math.max(0, vendido - cobrado), gastos, desglose, cierre };
+  return { vendido, cobrado, cobradoDebito, cobradoCredito, porCobrar, gastos, desglose, cierre };
 }

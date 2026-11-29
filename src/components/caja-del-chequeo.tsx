@@ -5,7 +5,7 @@ import CajaFormulario from "@/components/caja-formulario";
 import GastosPersonales from "@/components/gastos-personales";
 import { GastoGeneralForm, GastoOperativoForm } from "@/components/registro-gasto";
 import { confirmarSaldoBanco } from "@/lib/actions/caja";
-import { disponibleDelReparto, sueldosRegistrables, type saldosReparto } from "@/lib/datos-reparto-disponible";
+import { disponibleDelReparto, resumenCajaDelReparto, sueldosRegistrables, type saldosReparto } from "@/lib/datos-reparto-disponible";
 import { PERSONAS_SUELDO } from "@/lib/reparto-operativos";
 import SueldosReparto from "@/components/sueldos-reparto";
 import ResumenSimpleChequeo from "@/components/resumen-simple-chequeo";
@@ -124,21 +124,22 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
 }) {
   const { caja, n, sii } = datos;
   const nombres = { ...etiquetasReparto(datos.tenant?.reparto_etiquetas), ahorro: "Ahorro" };
-  const { efectivo, efectivoVerificado, cuenta, bancoRegistrado, bancoManual, saldoConfirmado } = saldos;
+  const { efectivo, efectivoVerificado, cuenta, bancoRegistrado, bancoManual } = saldos;
   const claveAmbito = chequeo.independiente ? "operativo" : "chequeo";
   const hora = (fecha: string) => new Intl.DateTimeFormat("es-CL", {
     timeZone: "America/Santiago", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   }).format(new Date(fecha));
-  const saldo = saldoConfirmado ?? (cuenta.estado === "reporte" ? cuenta.disponible : bancoRegistrado);
+  const dinero = resumenCajaDelReparto(datos, saldos);
+  const saldo = dinero.banco;
   const fuenteBanco = cuenta.estado === "disponible" ? "Mercado Pago en vivo"
     : bancoManual ? `Confirmado · ${hora(bancoManual.confirmado_en)}`
-    : cuenta.estado === "reporte" ? `Último reporte · ${hora(cuenta.hasta)}` : "Según movimientos registrados";
-  const ivaPorReservar = Math.max(caja.ivaPendienteCaja, sii?.saldo ?? 0);
+    : cuenta.estado === "reporte" ? `Último reporte · ${hora(cuenta.hasta)}` : "Saldo por verificar";
+  const ivaPorReservar = dinero.iva;
   const pagable = disponibleDelReparto(datos, saldos);
   const disponibleHoy = pagable && PERSONAS_SUELDO.reduce((total, persona) => total + pagable[persona], 0);
   const registro = !chequeo.independiente && !datos.retirosSinAsignar && version !== null && !saldos.deudaPersonal
     ? { ambito: "chequeo" as const, id: chequeo.id, version, limite: sueldosRegistrables(datos) } : undefined;
-  const total = saldo !== null && efectivo !== null ? saldo + efectivo : null;
+  const total = dinero.total;
   const comision = Number(chequeo.comision_isadora_pct ?? 10);
   const ahorro = Number(chequeo.ahorro_pct);
   const partePamela = Number(chequeo.reparto_pamela_pct ?? 50);
@@ -181,7 +182,7 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <Indicador titulo="Cuenta óptica" valor={saldo} tono="verde" detalle={fuenteBanco} />
         <Indicador titulo="Efectivo" valor={efectivo} detalle={efectivoVerificado ? "Contado hoy" : "Estimado · falta contar"} />
-        <Indicador titulo="Total disponible" valor={total} tono="azul" detalle={saldoConfirmado !== null && efectivoVerificado ? "Cuenta + efectivo contado" : "Referencia · verificar saldos"} />
+        <Indicador titulo={dinero.verificado ? "Cuenta + efectivo" : "Cuenta + efectivo estimados"} valor={total} tono="azul" detalle={dinero.verificado ? "Cuenta y efectivo verificados" : "Referencia · verificar saldos"} />
         <Indicador titulo="Por cobrar" valor={n.porCobrar} tono="ambar" detalle={chequeo.nombre} />
       </dl>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -301,7 +302,7 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
             <div key={etiqueta} className="flex justify-between gap-2"><dt>{etiqueta}</dt><dd className="tabular-nums">{clp(Number(valor))}</dd></div>
           ))}
         </dl>
-        {sii && <p className="mt-2 text-xs text-tinta-suave">Para el disponible de hoy se reservan {clp(ivaPorReservar)} en impuestos.</p>}
+        {ivaPorReservar !== null && <p className="mt-2 text-xs text-tinta-suave">Para el disponible de hoy se reservan {clp(ivaPorReservar)} en impuestos.</p>}
       </Desplegable>
       {!chequeo.independiente && <Desplegable titulo="Editar porcentajes">
         <CajaFormulario guardar={guardarRepartoChequeo} texto="Guardar reparto">

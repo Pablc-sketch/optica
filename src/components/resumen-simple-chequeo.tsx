@@ -53,13 +53,14 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
   const c = cuentasDelChequeo(datos, saldos, chequeo);
   const nombres = etiquetasReparto(datos.tenant?.reparto_etiquetas);
   const hora = (fecha: string) => new Intl.DateTimeFormat("es-CL", {
-    timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit",
+    timeZone: "America/Santiago", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   }).format(new Date(fecha));
   const cuenta = saldos.cuenta;
   const notaCuenta = cuenta.estado === "disponible"
-    ? `Saldo real de Mercado Pago · ${hora(cuenta.consultadoEn)}`
-    : cuenta.estado === "reporte" ? `Último reporte de Mercado Pago · ${hora(cuenta.hasta)}`
-      : "Sin conexión con Mercado Pago ahora";
+    ? `Saldo consultado en Mercado Pago · ${hora(cuenta.consultadoEn)}`
+    : saldos.bancoManual ? `Confirmado manualmente · ${hora(saldos.bancoManual.confirmado_en)}`
+      : cuenta.estado === "reporte" ? `Reporte al corte · ${hora(cuenta.hasta)}` : "Saldo por verificar";
+  const dinero = c.proyeccionCaja;
 
   return <section aria-label={`Resumen de ${chequeo.nombre}`} className="space-y-3">
     <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -91,21 +92,31 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
       {c.cuentaSegunLentia !== null && <Fila titulo="Según lo registrado en Lentia" valor={c.cuentaSegunLentia}
         nota="Cobros con tarjeta y transferencia − comisiones − gastos y retiros pagados desde la cuenta" />}
       {c.diferenciaCuenta !== null && c.diferenciaCuenta !== 0 && <div className="py-2">
-        <Fila titulo={c.diferenciaCuenta < 0 ? "Falta en la cuenta" : "Sobra en la cuenta"} valor={Math.abs(c.diferenciaCuenta)}
-          nota={c.diferenciaCuenta < 0
-            ? `Salió plata que no está registrada: una compra, un retiro o una transferencia a otra cuenta. Regístrala en Gastos.${c.cuadreIncluyePorLiberar ? "" : " Parte puede ser venta con tarjeta que Mercado Pago aún no libera."}`
-            : "Entró plata que no está registrada como cobro o depósito."} fuerte />
+        <Fila titulo="Diferencia por conciliar" valor={c.diferenciaCuenta}
+          nota={c.cuadreIncluyePorLiberar
+            ? "Total de Mercado Pago menos libro digital. Revisa el destino de las transferencias y las liquidaciones."
+            : "Saldo al corte menos libro digital. Revisa transferencias, liquidaciones y movimientos posteriores al corte."} fuerte />
       </div>}
       {c.cuentaPorLiberar > 0 && <Fila titulo="Mercado Pago aún no libera" valor={c.cuentaPorLiberar}
         nota="Ventas con tarjeta que todavía no llegan al saldo disponible" />}
       {c.efectivo !== null && <Fila titulo="Efectivo" valor={c.efectivo}
         nota={saldos.efectivoVerificado ? "Contado hoy" : "Según lo registrado · falta contarlo hoy"} />}
+      {dinero.total !== null && <Fila titulo={dinero.verificado ? "Cuenta y efectivo verificados" : "Cuenta y efectivo estimados"} valor={dinero.total} />}
+      {dinero.libreHoy !== null && dinero.libreAlCobrar !== null && <>
+        <Fila titulo={dinero.verificado ? "Saldo hoy tras compromisos" : "Saldo estimado hoy tras compromisos"} valor={dinero.libreHoy}
+          nota="Después de proveedores del chequeo, reintegros, devoluciones e impuestos de los períodos considerados." fuerte />
+        <Fila titulo="Saldo proyectado al cobrar" valor={dinero.libreAlCobrar} nota="Incluye el saldo por cobrar. Las comisiones futuras se calculan al recibir el pago." />
+      </>}
     </Recuadro>
 
     <Recuadro tono="rojo" titulo="Costos del chequeo" valor={c.gastos.total}
-      detalle={`Ya pagado ${clp(c.gastos.pagado)} · Falta pagar ${clp(c.gastos.porPagar)} · IVA a guardar ${clp(c.gastos.ivaGuardar)}`}>
+      detalle={`Pendiente del chequeo ${clp(c.gastos.porPagar)} · IVA del chequeo ${clp(c.gastos.ivaGuardar)}`}>
       {c.gastos.filas.map(f => <Fila key={f.clave} titulo={f.titulo} valor={f.monto} nota={f.nota} />)}
-      <Fila titulo="Total gastos" valor={c.gastos.total} fuerte />
+      <Fila titulo="Total costos del chequeo" valor={c.gastos.total} fuerte />
+      <Fila titulo="Salidas registradas del chequeo" valor={c.pagosRegistrados} nota="Incluye compras de inventario y reintegros pagados." />
+      {dinero.reintegros !== null && dinero.reintegros > 0 && <Fila titulo="Reintegros pendientes de la óptica" valor={dinero.reintegros} />}
+      {dinero.devoluciones !== null && dinero.devoluciones > 0 && <Fila titulo="Devoluciones a pacientes" valor={dinero.devoluciones} />}
+      {dinero.iva !== null && <Fila titulo="Reserva de impuestos de los períodos considerados" valor={dinero.iva} />}
       {c.compraStock > 0 && <p className="py-2 text-xs">
         Compras de stock: {clp(c.compraStock)}. No se descuentan de los sueldos: quedan como marcos para los próximos chequeos.
       </p>}

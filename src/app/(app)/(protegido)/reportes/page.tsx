@@ -528,7 +528,7 @@ export default async function ReportesPage({
           <Tarjeta icono="💰" titulo="Total cobrado" valor={clp(totalAbonado)} acento />
           <Tarjeta
             icono="🏦"
-            titulo="En cuenta"
+            titulo="Flujo digital registrado"
             valor={clp(cajaPeriodo.hayDigital)}
             detalle={
               cajaPeriodo.salioDigital > 0 || cajaPeriodo.comisionTarjeta > 0
@@ -546,12 +546,12 @@ export default async function ReportesPage({
           />
           <Tarjeta
             icono="💵"
-            titulo="Efectivo"
+            titulo="Flujo en efectivo registrado"
             valor={clp(cajaPeriodo.hayEfectivo)}
             detalle={
               cajaPeriodo.salioEfectivo > 0
                 ? `${clp(cajaPeriodo.entroEfectivo)} cobrado − ${clp(cajaPeriodo.salioEfectivo)} retirado/gastado`
-                : "lo único disponible al tiro"
+                : "Cobros del período en efectivo"
             }
           />
         </div>
@@ -560,7 +560,7 @@ export default async function ReportesPage({
             ✎ Comisión de la máquina POS ({comisionDebitoPct}% débito, {comisionCreditoPct}% crédito)
           </summary>
           <p className="mt-2 text-xs text-tinta-suave">
-            Lo que descuenta Mercado Pago. «En cuenta» ya lo resta.
+            Tasas configuradas para estimar el flujo digital.
           </p>
           <form action={actualizarComisionMedioPago} className="mt-2 flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-xs font-medium">

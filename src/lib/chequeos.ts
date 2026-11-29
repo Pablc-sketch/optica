@@ -1,3 +1,4 @@
+import { comisionDeTarjetas } from "./caja";
 import { numerosDeOperativo, type OperativoParaCierre, type VentaParaCierre } from "./cierre-operativo";
 import { esVentaDeConsulta, totalConsultas } from "./consulta";
 import { COSTO_MARCO_POR_PAR, type ItemConCosto } from "./costo-venta";
@@ -73,6 +74,8 @@ export function resumirChequeo(
 ) {
   const atendidos = new Set<string>();
   let baseComisionAcumulada = 0;
+  let debitoAcumulado = 0;
+  let creditoAcumulado = 0;
   const filas = sedes.map(sede => {
     const pacientes = new Set(atenciones.filter(a => a.operativo_id === sede.id).map(a => a.paciente_id));
     for (const p of pacientes) atendidos.add(p);
@@ -100,6 +103,11 @@ export function resumirChequeo(
       costoMarcos += cantidades.costoMarcos;
     }
     const numeros = numerosDeOperativo(sede, operaciones, debito, credito, marcos, costoMarcos);
+    // Las sedes conservan su parte y el total se redondea una sola vez.
+    const comisionPrevia = comisionDeTarjetas(debitoAcumulado, creditoAcumulado, debito, credito);
+    debitoAcumulado += numeros.cobradoDebito;
+    creditoAcumulado += numeros.cobradoCredito;
+    const comisionTarjeta = comisionDeTarjetas(debitoAcumulado, creditoAcumulado, debito, credito) - comisionPrevia;
     let comisionVentas = numeros.cierre.isadora;
     if (comisionChequeoPct !== undefined) {
       const tasa = comisionChequeoPct / 100;
@@ -111,8 +119,8 @@ export function resumirChequeo(
     return {
       sede, pacientes: pacientes.size, ventas: ventasProductos, pares, marcos, conSaldo,
       vendido: numeros.vendido, cobrado: numeros.cobrado, porCobrar, porCobrarEntrega,
-      desglose: numeros.desglose, comisionTarjeta: numeros.cierre.comisionTarjeta,
-      utilidad: numeros.cierre.utilidad - comisionVentas, comisionVentas,
+      desglose: numeros.desglose, comisionTarjeta,
+      utilidad: numeros.cierre.utilidad + numeros.cierre.comisionTarjeta - comisionTarjeta - comisionVentas, comisionVentas,
     };
   });
   const total = (campo: "ventas" | "pares" | "marcos" | "conSaldo" | "vendido" | "cobrado" | "porCobrar" | "porCobrarEntrega" | "utilidad" | "comisionVentas") =>

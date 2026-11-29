@@ -1,7 +1,9 @@
 import { clp } from "./clp";
-import { disponibleDelReparto } from "./datos-reparto-disponible";
+import { disponibleDelReparto, resumenCajaDelReparto } from "./datos-reparto-disponible";
 import type { cargarCajaChequeo } from "./datos-caja-chequeo";
 import type { saldosReparto } from "./datos-reparto-disponible";
+import { diferenciaCuentaConLibro } from "./caja-verificada";
+import { fechaLegible } from "./fechas";
 import type { Chequeo } from "./chequeos";
 
 // Los números del resumen simple del chequeo, sacados del mismo cálculo del
@@ -49,7 +51,8 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
   const diasEquipos = caja.costosPorSede.filter(f => f.costos.some(c => c.clave === "costo_equipos" && c.total > 0)).length;
   const otrosProductos = n.filas.reduce((s, f) => s + f.desglose.totalOtros, 0);
   const mesIva = sii?.siguiente ? mesLargo(sii.siguiente) : null;
-  const diaIva = sii?.venceEl ? Number(sii.venceEl.slice(8, 10)) : 12;
+  const notaIva = sii?.venceEl ? `Vencimiento registrado el ${fechaLegible(sii.venceEl)}`
+    : mesIva ? `Reserva para ${mesIva} · vencimiento por confirmar en Impuestos` : "Reserva mensual";
 
   const filas: { clave: ClaveGasto; titulo: string; monto: number; nota: string }[] = [
     { clave: "cristales", titulo: "Cristales", monto: caja.cristales,
@@ -59,8 +62,7 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
         + (otrosProductos ? ` · otros productos ${clp(otrosProductos)}` : "")
         + (caja.marcosPendientes ? ` · falta reponer ${clp(caja.marcosPendientes)}` : caja.marcos ? " · ya repuesto" : "") },
     { clave: "iva", titulo: "IVA", monto: n.iva,
-      nota: `${mesIva ? `Se paga el ${diaIva} de ${mesIva}` : "Se paga el mes siguiente"} · guardarlo`
-        + (datos.ivaSinCredito ? ` · estimado sin crédito fiscal: con las facturas de Fides baja ~${clp(Math.round(caja.cristales * 19 / 119))}` : "") },
+      nota: notaIva + (datos.ivaSinCredito ? " · estimado sin crédito fiscal registrado" : "") },
     { clave: "viaticos", titulo: "Viáticos", monto: viaticos,
       nota: partesViaticos.filter(p => p.monto).map(p => `${p.titulo} ${clp(p.monto)}`).join(" · ") || "Sin viáticos cargados" },
     { clave: "equipos", titulo: "Arriendo de equipos", monto: equipos,
@@ -68,7 +70,7 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
         : [equiposChequeo ? `Registrado para el chequeo ${clp(equiposChequeo)}` : "",
           diasEquipos ? `${diasEquipos} ${diasEquipos === 1 ? "sede" : "sedes"} con equipo` : "",
           coberturaEquipos ? `pagado ${clp(coberturaEquipos)}` : "",
-          pendiente("costo_equipos") > coberturaEquipos ? `falta pagar ${clp(pendiente("costo_equipos") - coberturaEquipos)}` : ""].filter(Boolean).join(" · ") },
+          pendiente("costo_equipos") > 0 ? `falta pagar ${clp(pendiente("costo_equipos"))}` : ""].filter(Boolean).join(" · ") },
     { clave: "tarjetas", titulo: "Comisión de tarjetas", monto: caja.comisionTarjeta, nota: "Lo que cobra Mercado Pago por débito y crédito" },
   ];
 
@@ -82,7 +84,7 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
   // separado: el IVA no es un gasto ya hecho, es plata que no es nuestra.
   const porPagar = caja.fidesPendiente + caja.marcosPendientes + caja.terrenoPendiente;
   const ivaGuardar = caja.ivaPendienteCaja;
-  const pagado = gastosTotal - porPagar - ivaGuardar;
+  const costoCubierto = gastosTotal - porPagar - ivaGuardar;
 
   const pct = Number(chequeo?.comision_isadora_pct ?? 10);
   const ahorroPct = Number(chequeo?.ahorro_pct ?? 0);
@@ -100,19 +102,11 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
 
   const pagable = disponibleDelReparto(datos, saldos);
   const cuenta = saldos.cuenta;
-  const cuentaDisponible = cuenta.estado === "disponible" ? cuenta.disponible
-    : saldos.saldoConfirmado ?? (cuenta.estado === "reporte" ? cuenta.disponible : null);
-  // Cuadre: lo que debería haber en la cuenta según los registros de Lentia
-  // (cobros digitales − comisiones − gastos y retiros pagados desde la
-  // cuenta, de toda la óptica) contra el saldo real. Si no calza, hay un
-  // movimiento sin registrar: una compra pagada desde la cuenta, una
-  // transferencia a otra cuenta o un cobro que no se anotó.
+  const proyeccionCaja = resumenCajaDelReparto(datos, saldos);
+  const cuentaDisponible = proyeccionCaja.banco;
   const cuentaSegunLentia = saldos.bancoRegistrado ?? null;
-  // Lo registrado incluye ventas con tarjeta que Mercado Pago quizá aún no
-  // libera: con el saldo en vivo se compara contra el total de la cuenta.
-  const cuentaParaCuadre = cuenta.estado === "disponible" ? cuenta.total : cuentaDisponible;
+  const diferenciaCuenta = diferenciaCuentaConLibro(cuenta, cuentaSegunLentia, cuentaDisponible);
   const cuadreIncluyePorLiberar = cuenta.estado === "disponible";
-  const diferenciaCuenta = cuentaParaCuadre !== null && cuentaSegunLentia !== null ? cuentaParaCuadre - cuentaSegunLentia : null;
 
   return {
     vendido: n.vendido, cobrado: n.cobrado, porCobrar: n.porCobrar, conSaldo: n.conSaldo,
@@ -120,7 +114,8 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
     cuentaDisponible, cuentaPorLiberar: cuenta.estado === "disponible" ? Math.max(0, cuenta.total - cuenta.disponible) : 0,
     efectivo: saldos.efectivo,
     cuentaSegunLentia, diferenciaCuenta, cuadreIncluyePorLiberar,
-    gastos: { filas, total: gastosTotal, porPagar, ivaGuardar, pagado },
+    gastos: { filas, total: gastosTotal, porPagar, ivaGuardar, pagado: costoCubierto },
+    proyeccionCaja, pagosRegistrados: caja.salidas,
     compraStock: caja.compraStock,
     resultado,
     // Con pérdida los socios y el ahorro quedan en $0; la comisión de ventas se paga igual.
