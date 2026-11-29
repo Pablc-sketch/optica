@@ -1,6 +1,7 @@
 import { calcularReparto, retirosPorPersona, type ReglasReparto, type RetiroReparto } from "./reparto";
 import type { resumirChequeo } from "./chequeos";
-import { COSTOS, costosDeSede, disponibleDeGasto, esPagoDeCosto, pagosConAsignaciones, type AsignacionCosto } from "./pagos-operativo";
+import { COSTOS, costosDeSede, disponibleDeGasto, esPagoDeCosto, pagadoCosto, pagosConAsignaciones, type AsignacionCosto } from "./pagos-operativo";
+import type { SedeChequeo } from "./chequeos";
 
 export type GastoChequeo = {
   id: string; fecha: string; descripcion: string; monto: number; caja: string;
@@ -14,10 +15,35 @@ export function gastoDeResultado(gasto: GastoChequeo, asignaciones: AsignacionCo
   return gasto.categoria === "compra_inventario" ? 0 : disponibleDeGasto(gasto, asignaciones);
 }
 
+// Arriendo de equipos: lo registrado con esa opción ("Arriendo de equipos ·
+// …") o un arriendo cuya descripción nombre los equipos. Una comida "del
+// equipo" no es arriendo de equipos.
+export function esGastoEquipos(gasto: { descripcion: string; categoria: string }) {
+  return /^arriendo de equipos?\b/i.test(gasto.descripcion.trim())
+    || (gasto.categoria === "arriendo" && /\bequipos?\b/i.test(gasto.descripcion));
+}
+
+// El arriendo de equipos puede estar anotado por sede (costo por pagar de
+// cada día) y pagarse después con un solo gasto del chequeo. Ese gasto
+// primero salda lo pendiente de las sedes; solo el resto es un costo nuevo.
+// Así el mismo arriendo nunca se descuenta dos veces.
+export function coberturaEquipos(
+  sedes: SedeChequeo[], gastos: GastoChequeo[], asignaciones: AsignacionCosto[], chequeoId: string,
+) {
+  const pendienteSedes = sedes.reduce((suma, sede) => {
+    if (sede.pagos_saldados_en) return suma;
+    const pagos = pagosConAsignaciones(gastos.filter(g => g.operativo_id === sede.id), asignaciones, sede.id);
+    return suma + Math.max(0, (sede.costo_equipos ?? 0) - pagadoCosto(pagos, "costo_equipos"));
+  }, 0);
+  const gastoEquipos = gastos.filter(g => g.chequeo_id === chequeoId && !g.operativo_id && esGastoEquipos(g)
+    && !esPagoDeCosto(g.descripcion)).reduce((suma, g) => suma + disponibleDeGasto(g, asignaciones), 0);
+  return { gastoEquipos, cobertura: Math.min(pendienteSedes, gastoEquipos) };
+}
+
 export function resumirCajaChequeo(
   resumen: Resumen, chequeoId: string, gastos: GastoChequeo[], asignaciones: AsignacionCosto[],
   devoluciones: Devolucion[], retiros: RetiroReparto[], gastosSii: ReadonlySet<string>,
-  reglas: ReglasReparto,
+  reglas: ReglasReparto, coberturaEquiposChequeo = 0,
 ) {
   const sedes = new Set(resumen.filas.map(f => f.sede.id));
   const costosPorSede = resumen.filas.map(f => {
@@ -69,10 +95,12 @@ export function resumirCajaChequeo(
       pagados.push({ gasto, importe });
     }
   }
-  const otrosPendientes = COSTOS.map(({ clave, titulo }) => ({
-    etiqueta: titulo,
-    valor: saldoCosto(clave),
-  })).filter(c => c.valor > 0);
+  let porCubrir = coberturaEquiposChequeo;
+  const otrosPendientes = COSTOS.map(({ clave, titulo }) => {
+    let valor = saldoCosto(clave);
+    if (clave === "costo_equipos") { const cubre = Math.min(valor, porCubrir); valor -= cubre; porCubrir -= cubre; }
+    return { etiqueta: titulo, valor };
+  }).filter(c => c.valor > 0);
   const terrenoPendiente = otrosPendientes.reduce((total, c) => total + c.valor, 0);
   const salidas = gastosPagados + reintegrosPagados;
   const retirosNetos = retiros.reduce((total, r) => total + r.monto, 0);
@@ -88,7 +116,7 @@ export function resumirCajaChequeo(
     - porReembolsar - comisionPendiente - ivaPendienteCaja + compraStock;
   const reparto = calcularReparto(saldoTrasPagos, resumen.porCobrar, comisionPendiente, retirado, reglas);
   return {
-    ...reparto, costosPorSede, reposicionMarcos, coberturaMarcos, compraStock,
+    ...reparto, costosPorSede, reposicionMarcos, coberturaMarcos, compraStock, coberturaEquipos: coberturaEquiposChequeo,
     cristales: montoCostos("fides"), marcos: montoCostos("marcos"), comida: montoCostos("costo_comida") + comidaCompartida,
     fidesPendiente, marcosPendientes, ivaPendienteCaja, terrenoPendiente, otrosPendientes, salidas, gastosPagados, reintegrosPagados, retirosNetos,
     comisionTarjeta, comisionPendiente, porReembolsar, adelantos, pagados, cajaRegistrada, saldoTrasPagos,

@@ -38,7 +38,10 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
   }
 
   const partesViaticos: { titulo: string; monto: number }[] = VIATICOS.map(([clave, titulo]) => ({ titulo, monto: total(clave) }));
-  const equiposChequeo = datos.gastosEquipos ?? 0;
+  // Parte del gasto de equipos del chequeo que no saldó costos de las sedes
+  // (lo que sí los saldó ya está en el costo de cada sede).
+  const coberturaEquipos = caja.coberturaEquipos ?? 0;
+  const equiposChequeo = Math.max(0, (datos.gastosEquipos ?? 0) - coberturaEquipos);
   const otrosDelChequeo = n.gastosCompartidos - equiposChequeo;
   if (otrosDelChequeo) partesViaticos.push({ titulo: "Gastos del chequeo", monto: otrosDelChequeo });
   const viaticos = partesViaticos.reduce((s, p) => s + p.monto, 0);
@@ -64,7 +67,8 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
       nota: !equipos ? "Sin cargar: regístralo como gasto del chequeo (días × $52.000)"
         : [equiposChequeo ? `Registrado para el chequeo ${clp(equiposChequeo)}` : "",
           diasEquipos ? `${diasEquipos} ${diasEquipos === 1 ? "sede" : "sedes"} con equipo` : "",
-          pendiente("costo_equipos") ? `falta pagar ${clp(pendiente("costo_equipos"))}` : ""].filter(Boolean).join(" · ") },
+          coberturaEquipos ? `pagado ${clp(coberturaEquipos)}` : "",
+          pendiente("costo_equipos") > coberturaEquipos ? `falta pagar ${clp(pendiente("costo_equipos") - coberturaEquipos)}` : ""].filter(Boolean).join(" · ") },
     { clave: "tarjetas", titulo: "Comisión de tarjetas", monto: caja.comisionTarjeta, nota: "Lo que cobra Mercado Pago por débito y crédito" },
   ];
 
@@ -104,14 +108,18 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
   // movimiento sin registrar: una compra pagada desde la cuenta, una
   // transferencia a otra cuenta o un cobro que no se anotó.
   const cuentaSegunLentia = saldos.bancoRegistrado ?? null;
-  const diferenciaCuenta = cuentaDisponible !== null && cuentaSegunLentia !== null ? cuentaDisponible - cuentaSegunLentia : null;
+  // Lo registrado incluye ventas con tarjeta que Mercado Pago quizá aún no
+  // libera: con el saldo en vivo se compara contra el total de la cuenta.
+  const cuentaParaCuadre = cuenta.estado === "disponible" ? cuenta.total : cuentaDisponible;
+  const cuadreIncluyePorLiberar = cuenta.estado === "disponible";
+  const diferenciaCuenta = cuentaParaCuadre !== null && cuentaSegunLentia !== null ? cuentaParaCuadre - cuentaSegunLentia : null;
 
   return {
     vendido: n.vendido, cobrado: n.cobrado, porCobrar: n.porCobrar, conSaldo: n.conSaldo,
     cobradoEfectivo, cobradoDigital: n.cobrado - cobradoEfectivo,
     cuentaDisponible, cuentaPorLiberar: cuenta.estado === "disponible" ? Math.max(0, cuenta.total - cuenta.disponible) : 0,
     efectivo: saldos.efectivo,
-    cuentaSegunLentia, diferenciaCuenta,
+    cuentaSegunLentia, diferenciaCuenta, cuadreIncluyePorLiberar,
     gastos: { filas, total: gastosTotal, porPagar, ivaGuardar, pagado },
     compraStock: caja.compraStock,
     resultado,
