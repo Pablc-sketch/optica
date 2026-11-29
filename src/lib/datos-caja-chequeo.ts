@@ -1,6 +1,6 @@
 import "server-only";
 import type { createClient } from "./supabase/server";
-import { gastoDeResultado, resumirCajaChequeo } from "./caja-chequeo";
+import { coberturaEquipos, esGastoEquipos, gastoDeResultado, resumirCajaChequeo } from "./caja-chequeo";
 import { resumirChequeo, type AtencionChequeo, type Chequeo, type SedeChequeo, type VentaChequeo } from "./chequeos";
 import { inicioDelDia, sumarDias } from "./fechas";
 import { impuestoDeMes, ivaDelChequeo, periodoTributario, type MesImpuesto } from "./impuestos";
@@ -135,9 +135,14 @@ export async function cargarCajaChequeo(
     if (gastosSii.has(gasto.id) || gasto.descripcion.startsWith("SII F29 · ")) continue;
     const importe = gastoDeResultado(gasto, vinculados);
     gastosCompartidos += importe;
-    if (/equipo/i.test(gasto.descripcion)) gastosEquipos += importe;
+    if (esGastoEquipos(gasto)) gastosEquipos += importe;
     if (gasto.operativo_id) gastosDirectos.set(gasto.operativo_id, (gastosDirectos.get(gasto.operativo_id) ?? 0) + importe);
   }
+  // Un pago de equipos de todo el chequeo salda primero lo pendiente de las
+  // sedes: esa parte ya está contada como costo de cada sede.
+  const todosLosGastos = [...propios, ...gastosExternos.flatMap(res => res.data ?? [])];
+  const equipos = coberturaEquipos(integrantes, todosLosGastos, vinculados, chequeo.id);
+  gastosCompartidos -= equipos.cobertura;
   const reservaCompraPersonal = propios.filter(g => g.caja === "personal" && g.categoria === "compra_inventario")
     .reduce((suma, g) => suma + disponibleDeGasto(g, vinculados), 0);
   const iva = periodos.reduce((suma, p) => suma + ivaDelChequeo(p.monto, p.sii), 0);
@@ -147,9 +152,9 @@ export async function cargarCajaChequeo(
     Number(tenant.data?.comision_debito_pct ?? 0), Number(tenant.data?.comision_credito_pct ?? 0),
     chequeo.independiente ? undefined : Number(chequeo.comision_isadora_pct ?? 10),
     reservaCompraPersonal, iva);
-  const caja = resumirCajaChequeo(n, chequeo.id, [...propios, ...gastosExternos.flatMap(res => res.data ?? [])],
+  const caja = resumirCajaChequeo(n, chequeo.id, todosLosGastos,
     vinculados, devoluciones.flatMap(res => res.data ?? []), retiros, gastosSii,
-    { ahorroPct: Number(chequeo.ahorro_pct), parteMadrePct: Number(chequeo.reparto_pamela_pct ?? 50) });
+    { ahorroPct: Number(chequeo.ahorro_pct), parteMadrePct: Number(chequeo.reparto_pamela_pct ?? 50) }, equipos.cobertura);
   const repartoOperativos = repartoPorOperativo(n, caja, retiros, gastosDirectos);
   return { n: { ...n, reparto: caja.reparto }, caja, repartoOperativos, compartidos, ventas, ivaSinCredito, gastosEquipos,
     retirosSinAsignar: Boolean(retirosSinAsignar.data?.length), retiros, sii: periodos.find(p => p.periodo === mesActual)?.sii ?? null, tenant: tenant.data };

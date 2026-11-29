@@ -93,7 +93,7 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
       {c.diferenciaCuenta !== null && c.diferenciaCuenta !== 0 && <div className="py-2">
         <Fila titulo={c.diferenciaCuenta < 0 ? "Falta en la cuenta" : "Sobra en la cuenta"} valor={Math.abs(c.diferenciaCuenta)}
           nota={c.diferenciaCuenta < 0
-            ? "Salió plata que no está registrada: una compra (por ejemplo, marcos), un retiro o una transferencia a otra cuenta. Regístrala en Gastos."
+            ? `Salió plata que no está registrada: una compra, un retiro o una transferencia a otra cuenta. Regístrala en Gastos.${c.cuadreIncluyePorLiberar ? "" : " Parte puede ser venta con tarjeta que Mercado Pago aún no libera."}`
             : "Entró plata que no está registrada como cobro o depósito."} fuerte />
       </div>}
       {c.cuentaPorLiberar > 0 && <Fila titulo="Mercado Pago aún no libera" valor={c.cuentaPorLiberar}
