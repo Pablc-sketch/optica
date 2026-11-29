@@ -1,6 +1,6 @@
 import { calcularReparto, retirosPorPersona, type ReglasReparto, type RetiroReparto } from "./reparto";
 import type { resumirChequeo } from "./chequeos";
-import { COSTOS, costosDeSede, disponibleDeGasto, esPagoDeCosto, pagadoCosto, pagosConAsignaciones, type AsignacionCosto } from "./pagos-operativo";
+import { COSTOS, costosDeSede, disponibleDeGasto, pagadoCosto, pagosConAsignaciones, type AsignacionCosto } from "./pagos-operativo";
 import type { SedeChequeo } from "./chequeos";
 
 export type GastoChequeo = {
@@ -23,6 +23,12 @@ export function esGastoEquipos(gasto: { descripcion: string; categoria: string }
     || (gasto.categoria === "arriendo" && /\bequipos?\b/i.test(gasto.descripcion));
 }
 
+function pagosEquiposDelChequeo(gastos: GastoChequeo[], asignaciones: AsignacionCosto[], chequeoId: string) {
+  return gastos.filter(g => g.chequeo_id === chequeoId && !g.operativo_id && esGastoEquipos(g))
+    .map(g => ({ id: g.id, fecha: g.fecha, monto: disponibleDeGasto(g, asignaciones) }))
+    .filter(g => g.monto > 0);
+}
+
 // El arriendo de equipos puede estar anotado por sede (costo por pagar de
 // cada día) y pagarse después con un solo gasto del chequeo. Ese gasto
 // primero salda lo pendiente de las sedes; solo el resto es un costo nuevo.
@@ -35,9 +41,58 @@ export function coberturaEquipos(
     const pagos = pagosConAsignaciones(gastos.filter(g => g.operativo_id === sede.id), asignaciones, sede.id);
     return suma + Math.max(0, (sede.costo_equipos ?? 0) - pagadoCosto(pagos, "costo_equipos"));
   }, 0);
-  const gastoEquipos = gastos.filter(g => g.chequeo_id === chequeoId && !g.operativo_id && esGastoEquipos(g)
-    && !esPagoDeCosto(g.descripcion)).reduce((suma, g) => suma + disponibleDeGasto(g, asignaciones), 0);
+  const gastoEquipos = pagosEquiposDelChequeo(gastos, asignaciones, chequeoId).reduce((suma, g) => suma + g.monto, 0);
   return { gastoEquipos, cobertura: Math.min(pendienteSedes, gastoEquipos) };
+}
+
+type CostosSede = ReturnType<typeof costosDeSede>;
+
+function aplicarCoberturaCostos(filas: { costos: CostosSede }[], clave: "marcos" | "costo_equipos", monto: number) {
+  let resto = monto;
+  for (const fila of filas) {
+    const costo = fila.costos.find(c => c.clave === clave);
+    if (!costo || resto <= 0) continue;
+    const aplicado = Math.min(resto, Math.max(0, costo.total - costo.pagado));
+    costo.pagado += aplicado;
+    resto -= aplicado;
+  }
+}
+
+function reposicionDelChequeo(gastos: GastoChequeo[], asignaciones: AsignacionCosto[], chequeoId: string, sedes: Set<string>) {
+  return gastos.filter(g => g.categoria === "compra_inventario" && !g.monto_estimado
+    && (g.chequeo_id === chequeoId || (g.operativo_id !== null && sedes.has(g.operativo_id))))
+    .reduce((suma, g) => suma + disponibleDeGasto(g, asignaciones), 0);
+}
+
+export function aplicarCoberturasPorChequeo(
+  filas: { sede: SedeChequeo; costos: CostosSede }[], gastos: GastoChequeo[], asignaciones: AsignacionCosto[],
+) {
+  const grupos = new Map<string, typeof filas>();
+  const equiposCubiertosPorGasto = new Map<string, number>();
+  for (const fila of filas) {
+    const grupo = fila.sede.chequeo_id;
+    if (!grupo || fila.sede.estado === "cancelado") continue;
+    const previas = grupos.get(grupo) ?? [];
+    previas.push(fila);
+    grupos.set(grupo, previas);
+  }
+  for (const [chequeo, sedes] of grupos) {
+    const ordenadas = sedes.toSorted((a, b) => a.sede.fecha.localeCompare(b.sede.fecha) || a.sede.id.localeCompare(b.sede.id));
+    const integrantes = ordenadas.map(f => f.sede);
+    const reemplazos = reposicionDelChequeo(gastos, asignaciones, chequeo, new Set(integrantes.map(s => s.id)));
+    aplicarCoberturaCostos(ordenadas, "marcos", reemplazos);
+    const { cobertura } = coberturaEquipos(integrantes, gastos, asignaciones, chequeo);
+    aplicarCoberturaCostos(ordenadas, "costo_equipos", cobertura);
+    let porAsignar = cobertura;
+    const pagos = pagosEquiposDelChequeo(gastos, asignaciones, chequeo)
+      .toSorted((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id));
+    for (const pago of pagos) {
+      const cubierto = Math.min(pago.monto, porAsignar);
+      equiposCubiertosPorGasto.set(pago.id, cubierto);
+      porAsignar -= cubierto;
+    }
+  }
+  return equiposCubiertosPorGasto;
 }
 
 export function resumirCajaChequeo(
@@ -60,7 +115,10 @@ export function resumirCajaChequeo(
     .reduce((total, c) => total + Math.max(0, c.total - c.pagado), 0);
   const fidesPendiente = saldoCosto("fides");
   const reservaMarcosInicial = saldoCosto("marcos");
-  let reposicionMarcos = 0;
+  const reposicionMarcos = reposicionDelChequeo(gastos, asignaciones, chequeoId, sedes);
+  const coberturaMarcos = Math.min(reservaMarcosInicial, reposicionMarcos);
+  aplicarCoberturaCostos(costosPorSede, "marcos", coberturaMarcos);
+  aplicarCoberturaCostos(costosPorSede, "costo_equipos", coberturaEquiposChequeo);
   let gastosPagados = 0;
   let reintegrosPagados = 0;
   let porReembolsar = 0;
@@ -76,10 +134,6 @@ export function resumirCajaChequeo(
     const libre = propia ? Math.max(0, gasto.monto - asignadoTotal) : 0;
     const importe = asignado + libre;
     if (importe <= 0) continue;
-    // Toda compra de stock del chequeo (marcos, inventario) repone primero los
-    // marcos vendidos. El resto es stock para próximos chequeos: sale de la
-    // caja, pero no se descuenta de los sueldos de este chequeo.
-    if (gasto.categoria === "compra_inventario" && !gasto.monto_estimado && !esPagoDeCosto(gasto.descripcion)) reposicionMarcos += libre;
     if (gasto.chequeo_id === chequeoId && /^Comida · /i.test(gasto.descripcion)) comidaCompartida += libre;
     if (gasto.caja === "personal") {
       const devuelto = devoluciones.filter(d => d.gasto_id === gasto.id).reduce((total, d) => total + d.monto, 0);
@@ -95,12 +149,8 @@ export function resumirCajaChequeo(
       pagados.push({ gasto, importe });
     }
   }
-  let porCubrir = coberturaEquiposChequeo;
-  const otrosPendientes = COSTOS.map(({ clave, titulo }) => {
-    let valor = saldoCosto(clave);
-    if (clave === "costo_equipos") { const cubre = Math.min(valor, porCubrir); valor -= cubre; porCubrir -= cubre; }
-    return { etiqueta: titulo, valor };
-  }).filter(c => c.valor > 0);
+  const otrosPendientes = COSTOS.map(({ clave, titulo }) => ({ etiqueta: titulo, valor: saldoCosto(clave) }))
+    .filter(c => c.valor > 0);
   const terrenoPendiente = otrosPendientes.reduce((total, c) => total + c.valor, 0);
   const salidas = gastosPagados + reintegrosPagados;
   const retirosNetos = retiros.reduce((total, r) => total + r.monto, 0);
@@ -109,8 +159,7 @@ export function resumirCajaChequeo(
   const comisionPendiente = Math.max(0, resumen.comisionVentas - retirado.isadora);
   const cajaRegistrada = resumen.cobrado - comisionTarjeta - salidas - retirosNetos;
   const ivaPendienteCaja = Math.max(0, resumen.iva - pagosSiiEnCaja);
-  const coberturaMarcos = Math.min(reservaMarcosInicial, reposicionMarcos);
-  const marcosPendientes = reservaMarcosInicial - coberturaMarcos;
+  const marcosPendientes = saldoCosto("marcos");
   const compraStock = reposicionMarcos - coberturaMarcos;
   const saldoTrasPagos = cajaRegistrada - fidesPendiente - marcosPendientes - terrenoPendiente
     - porReembolsar - comisionPendiente - ivaPendienteCaja + compraStock;

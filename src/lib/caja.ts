@@ -71,6 +71,10 @@ export function disponibleTrasPendientes(
   return { total, porPagar, ahorro: pendientes.ahorro, restante: total - porPagar - pendientes.ahorro };
 }
 
+export function comisionDeTarjetas(debito: number, credito: number, pctDebito: number, pctCredito: number) {
+  return Math.round((debito * pctDebito + credito * pctCredito) / 100);
+}
+
 export function resumirCaja(
   t: TotalesCaja,
   { comisionDebitoPct = 0, comisionCreditoPct = 0 }: Comisiones = {}
@@ -78,9 +82,7 @@ export function resumirCaja(
   // Lo que el procesador de tarjeta se queda antes de depositar. El débito
   // suele liquidarse sin comisión y el crédito no, así que van con tasas
   // separadas en vez de un solo porcentaje promedio.
-  const comisionTarjeta = Math.round(
-    (t.entroDebito * comisionDebitoPct + t.entroCredito * comisionCreditoPct) / 100
-  );
+  const comisionTarjeta = comisionDeTarjetas(t.entroDebito, t.entroCredito, comisionDebitoPct, comisionCreditoPct);
   const hayEfectivo = t.entroEfectivo - t.salioEfectivo;
   const hayDigital = t.entroDigital - t.salioDigital - comisionTarjeta;
 

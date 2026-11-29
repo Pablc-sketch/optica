@@ -55,7 +55,7 @@ it("vendido − gastos = lo que queda para sueldos y ahorro, sin ajustes escondi
   expect(c.perdida).toBe(false);
   expect(isadora + pamela + pablo + ahorro).toBe(c.resultado);
   expect(c.gastos.filas.find(f => f.clave === "equipos")?.nota).toContain("2 sedes con equipo");
-  expect(c.gastos.filas.find(f => f.clave === "iva")?.nota).toContain("12 de diciembre");
+  expect(c.gastos.filas.find(f => f.clave === "iva")?.nota).toContain("vencimiento por confirmar");
 });
 
 it("una compra de marcos para stock no baja los sueldos", () => {

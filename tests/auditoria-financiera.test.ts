@@ -85,3 +85,31 @@ describe("cuadre de caja y gastos en la pantalla", () => {
     expect(armar({}).diferenciaCuenta).toBeNull();
   });
 });
+
+it("un cobro de más en una venta no reduce el saldo de otra", () => {
+  const ventas = [
+    { total: 100_000, pagos_abonos: [{ monto: 120_000, medio_pago: "efectivo" }] },
+    { total: 100_000, pagos_abonos: [] },
+  ];
+  expect(numerosDeOperativo(sede(), ventas, 0, 0).porCobrar).toBe(100_000);
+});
+
+it("una entrada de inventario y un arriendo global cubren costos repartidos por sede", () => {
+  const uno = { ...sede({ costo_equipos: 52_000 }), id: "s1", chequeo_id: "c" };
+  const dos = { ...sede({ costo_equipos: 52_000 }), id: "s2", chequeo_id: "c" };
+  const ventas = ventaControl(180_000).map(v => ({ ...v, operativo_id: "s1" }));
+  const n = resumirChequeo([uno, dos], [], ventas, 0, 0, 0, 0, 0, 0);
+  const gastos = [
+    { id: "e", fecha: "2026-11-28", descripcion: "Arriendo de equipos", categoria: "arriendo", monto: 104_000,
+      caja: "digital", operativo_id: null, chequeo_id: "c", nota: null, monto_estimado: false },
+    { id: "m", fecha: "2026-11-28", descripcion: "Compra de stock", categoria: "compra_inventario", monto: 50_000,
+      caja: "digital", operativo_id: null, chequeo_id: "c", nota: null, monto_estimado: false },
+  ];
+  const reglas = { ahorroPct: 20, parteMadrePct: 50 };
+  const caja = resumirCajaChequeo(n, "c", gastos, [], [], [], new Set(), reglas, 104_000);
+  expect(caja.costosPorSede.flatMap(f => f.costos).filter(c => c.clave === "costo_equipos").map(c => c.pagado))
+    .toEqual([52_000, 52_000]);
+  expect(caja.costosPorSede[0].costos.find(c => c.clave === "marcos")?.pagado).toBe(30_000);
+  expect(caja.terrenoPendiente).toBe(80_000);
+  expect(caja.marcosPendientes).toBe(0);
+});

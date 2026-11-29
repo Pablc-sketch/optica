@@ -1,8 +1,7 @@
 import "server-only";
 import { resumirCaja } from "./caja";
-import { confirmarSaldoDesdeRegistro, efectivoDesdeConteo } from "./caja-verificada";
+import { confirmarSaldoDesdeRegistro, efectivoContadoHoy, efectivoDesdeConteo } from "./caja-verificada";
 import { leerEstadoCuenta } from "./cuenta-mercadopago";
-import { diaEnChile } from "./fechas";
 import type { cargarCajaChequeo } from "./datos-caja-chequeo";
 import type { createClient } from "./supabase/server";
 
@@ -33,26 +32,43 @@ export async function saldosReparto(
   }) : null;
   const conteoGuardado = conteo.error ? null : conteo.data?.[0];
   const efectivo = libro ? efectivoDesdeConteo(libro.hayEfectivo, conteoGuardado) ?? libro.hayEfectivo : null;
-  const efectivoVerificado = Boolean(conteoGuardado && libro?.hayEfectivo === conteoGuardado.esperado
-    && diaEnChile(conteoGuardado.created_at) === hoy);
+  const efectivoVerificado = efectivoContadoHoy(libro?.hayEfectivo ?? null, hoy, conteoGuardado);
   const bancoRegistrado = libro?.hayDigital ?? null;
-  const bancoManual = confirmarSaldoDesdeRegistro(bancoRegistrado, hoy, banco.error ? null : banco.data?.[0]);
+  const registroBanco = confirmarSaldoDesdeRegistro(bancoRegistrado, hoy, banco.error ? null : banco.data?.[0]);
+  const bancoManual = cuenta.saldo.estado === "reporte" && registroBanco
+    && Date.parse(cuenta.saldo.hasta) > Date.parse(registroBanco.confirmado_en) ? null : registroBanco;
   const saldoConfirmado = cuenta.saldo.estado === "disponible" ? cuenta.saldo.disponible : bancoManual?.saldo ?? null;
   return { efectivo, efectivoVerificado, cuenta: cuenta.saldo, bancoRegistrado, bancoManual, saldoConfirmado,
     deudaPersonal: deuda.error ? null : Number(deuda.data), devoluciones: devoluciones.error ? null : Number(devoluciones.data) };
 }
 
-export function disponibleDelReparto(datos: Datos, saldos: Awaited<ReturnType<typeof saldosReparto>>) {
-  const { caja, sii } = datos;
-  const { efectivo, efectivoVerificado, saldoConfirmado, deudaPersonal, devoluciones } = saldos;
-  if (datos.retirosSinAsignar || !sii || saldoConfirmado === null || efectivo === null || !efectivoVerificado ||
-      deudaPersonal === null || devoluciones === null) return null;
-  const iva = Math.max(caja.ivaPendienteCaja, sii.saldo);
-  const compromisos = caja.fidesPendiente + caja.marcosPendientes + caja.terrenoPendiente
-    + Math.max(deudaPersonal, caja.porReembolsar) + caja.comisionPendiente + iva + devoluciones;
-  return caja.pagableConCaja(deudaPersonal > 0 ? -caja.comisionPendiente : saldoConfirmado + efectivo - compromisos);
+type Saldos = Awaited<ReturnType<typeof saldosReparto>>;
+
+export function resumenCajaDelReparto(datos: Datos, saldos: Saldos) {
+  const { caja, n } = datos;
+  const { efectivo, efectivoVerificado, saldoConfirmado, deudaPersonal, devoluciones, cuenta } = saldos;
+  const banco = cuenta.estado === "disponible" ? cuenta.disponible
+    : saldoConfirmado ?? (cuenta.estado === "reporte" ? cuenta.disponible : null);
+  const total = banco === null || efectivo === null ? null : banco + efectivo;
+  const verificado = (cuenta.estado === "disponible" || saldoConfirmado !== null) && efectivoVerificado;
+  const iva = datos.ivaMensualPendiente ?? null;
+  const reintegros = deudaPersonal === null ? null : Math.max(deudaPersonal, caja.porReembolsar);
+  const proveedores = caja.fidesPendiente + caja.marcosPendientes + caja.terrenoPendiente;
+  const compromisos = reintegros === null || devoluciones === null || iva === null
+    ? null : proveedores + reintegros + iva + devoluciones;
+  const libreHoy = total === null || compromisos === null ? null : total - compromisos;
+  return {
+    banco, total, verificado, proveedores, reintegros, iva, devoluciones, compromisos, libreHoy,
+    libreAlCobrar: libreHoy === null ? null : libreHoy + n.porCobrar,
+  };
 }
 
+export function disponibleDelReparto(datos: Datos, saldos: Saldos) {
+  const { caja } = datos;
+  const { libreHoy, verificado, reintegros } = resumenCajaDelReparto(datos, saldos);
+  if (datos.retirosSinAsignar || libreHoy === null || !verificado || reintegros === null) return null;
+  return caja.pagableConCaja(reintegros > 0 ? -caja.comisionPendiente : libreHoy - caja.comisionPendiente);
+}
 
 // Registra un pago ya efectuado. El banco puede haber procesado la salida
 // antes de que administración la anote. El límite es lo cobrado en Lentia.

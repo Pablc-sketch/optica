@@ -6,8 +6,11 @@ import SimuladorSalida from '@/components/simulador-salida';
 import { exigirRolPagina } from '@/lib/autorizacion';
 import { pendientePersonal } from '@/lib/caja-fuentes';
 import { cargarCatalogoParaCotizar } from '@/lib/catalogo-laboratorio';
-import { numerosDeOperativo, type VentaParaCierre } from '@/lib/cierre-operativo';
+import { aplicarCoberturasPorChequeo } from "@/lib/caja-chequeo";
+import { contarLentesYMarcos, type SedeChequeo, type VentaChequeo } from "@/lib/chequeos";
+import { numerosDeOperativo } from '@/lib/cierre-operativo';
 import { clp } from '@/lib/clp';
+import { COSTO_MARCO_POR_PAR } from '@/lib/costo-venta';
 import { fechaValidaDocumento } from '@/lib/fecha-documentos';
 import { fechaLegible, hoyEnChile } from '@/lib/fechas';
 import { leerTodas } from '@/lib/leer-todas';
@@ -116,7 +119,7 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
   </>;
 
   const consultarGastos = () => leerTodas((a, b) => supabase.from('gastos_globales')
-    .select('id,operativo_id,fecha,descripcion,monto,categoria,caja,nota,monto_estimado')
+    .select('id,operativo_id,chequeo_id,fecha,descripcion,monto,categoria,caja,nota,monto_estimado')
     .eq('tenant_id', tenantId).order('id').range(a, b));
 
   if (vista === 'historial') {
@@ -152,7 +155,7 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
   }
 
   const [ventas, gastos, asignaciones, tenant, recetas, impuestosPagos, devoluciones] = await Promise.all([
-    leerTodas((a, b) => supabase.from('ventas').select('id,operativo_id,total,pagos_abonos(monto,medio_pago),venta_items(cantidad,precio_unitario,descuento,descripcion,cristal_slot,ordenes_trabajo:ot_id(costo_laboratorio,costo_laboratorio_2,marco_propio,marco_propio_2,marco_1:armazon_producto_id(costo),marco_2:armazon_producto_id_2(costo),tipo_lente,tratamiento,tipo_lente_2,tratamiento_2),productos:producto_id(costo,categoria))')
+    leerTodas((a, b) => supabase.from('ventas').select('id,operativo_id,total,pagos_abonos(monto,medio_pago),venta_items(producto_id,cantidad,precio_unitario,descuento,descripcion,cristal_slot,ordenes_trabajo:ot_id(costo_laboratorio,costo_laboratorio_2,marco_propio,marco_propio_2,armazon_producto_id,armazon_producto_id_2,marco_1:armazon_producto_id(costo),marco_2:armazon_producto_id_2(costo),tipo_lente,tratamiento,tipo_lente_2,tratamiento_2),productos:producto_id(costo,categoria))')
       .eq('tenant_id', tenantId).eq('anulada', false).order('id').range(a, b)),
     consultarGastos(),
     leerTodas((a, b) => supabase.from('gastos_asignaciones').select('id,gasto_id,operativo_id,clave,monto,anulado_en').eq('tenant_id', tenantId).order('id').range(a, b)),
@@ -172,17 +175,25 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
   const ventasValidas = ventas.data ?? [];
   const gastosValidos = gastos.data ?? [];
   const vinculos = asignaciones.data ?? [];
-  const filas = lista.map(sede => {
-    const n = numerosDeOperativo(sede, ventasValidas.filter(v => v.operativo_id === sede.id) as unknown as VentaParaCierre[], debito, credito);
+  const filasSedes = (sedes as SedeChequeo[]).map(sede => {
+    const operaciones = ventasValidas.filter(v => v.operativo_id === sede.id) as unknown as VentaChequeo[];
+    const conteo = operaciones.map(v => contarLentesYMarcos(v.venta_items ?? [], sede.costo_marco_unitario ?? undefined));
+    const n = numerosDeOperativo(sede, operaciones, debito, credito,
+      conteo.reduce((s, f) => s + f.marcos, 0), conteo.reduce((s, f) => s + f.costoMarcos, 0));
     const pagos = pagosConAsignaciones(gastosValidos.filter(g => g.operativo_id === sede.id), vinculos, sede.id);
     const atendidos = new Set((recetas.data ?? []).filter(r => r.operativo_id === sede.id).map(r => r.paciente_id)).size;
+    const costos = sede.pagos_saldados_en ? [] : costosDeSede(sede, { totalCristales: n.desglose.totalCristales,
+      totalArmazones: n.desglose.totalArmazones + (sede.chequeo_id ? n.desglose.totalOtros : 0) }, pagos);
     return {
+      sede, costos,
       id: sede.id, nombre: sede.nombre, fecha: sede.fecha, vendido: n.vendido, cobrado: n.cobrado, utilidad: n.cierre.gananciaLiquida,
-      costo: n.cierre.gastoTotal, atendidos, pares: n.desglose.marcos, costoFidesActual: sede.costo_fides_real,
-      costos: sede.pagos_saldados_en ? [] : costosDeSede(sede, n.desglose, pagos), costoMarco: sede.costo_marco_unitario,
+      costo: n.cierre.gastoTotal, atendidos, pares: conteo.reduce((s, f) => s + f.pares, 0), costoFidesActual: sede.costo_fides_real ?? null,
+      costoMarco: sede.costo_marco_unitario ?? COSTO_MARCO_POR_PAR,
       importes: Object.fromEntries(COSTOS.map(c => [c.clave, Number(sede[c.clave] ?? 0)])),
     };
   });
+  const equiposCubiertos = aplicarCoberturasPorChequeo(filasSedes, gastosValidos.filter(g => g.fecha <= hoy), vinculos);
+  const filas = filasSedes.filter(f => ids.has(f.id));
   const personales = gastosValidos.filter(g => g.caja === 'personal').map(g => ({
     ...g, pendiente: pendientePersonal(g.monto, (devoluciones.data ?? []).filter(d => d.gasto_id === g.id)),
   })).filter(g => g.pendiente > 0).sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -190,7 +201,7 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
   const generales = gastosValidos.filter(g => !esPagoDeCosto(g.descripcion)
     && (g.operativo_id ? ids.has(g.operativo_id) : !idsFiltro.size && dentroFecha(g.fecha)));
   const overhead = generales.filter(g => !gastosSii.includes(g.id) && !g.descripcion.startsWith('SII F29 · ') && g.categoria !== 'compra_inventario')
-    .reduce((suma, gasto) => suma + disponibleDeGasto(gasto, vinculos), 0);
+    .reduce((suma, gasto) => suma + disponibleDeGasto(gasto, vinculos) - (equiposCubiertos.get(gasto.id) ?? 0), 0);
   const utilidad = filas.reduce((suma, fila) => suma + fila.utilidad, 0) - overhead;
   const vendido = filas.reduce((suma, fila) => suma + fila.vendido, 0);
   const costosTotales = filas.reduce((suma, fila) => suma + fila.costo, 0) + overhead;

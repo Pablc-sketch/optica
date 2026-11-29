@@ -156,7 +156,12 @@ export async function cargarCajaChequeo(
     vinculados, devoluciones.flatMap(res => res.data ?? []), retiros, gastosSii,
     { ahorroPct: Number(chequeo.ahorro_pct), parteMadrePct: Number(chequeo.reparto_pamela_pct ?? 50) }, equipos.cobertura);
   const repartoOperativos = repartoPorOperativo(n, caja, retiros, gastosDirectos);
-  return { n: { ...n, reparto: caja.reparto }, caja, repartoOperativos, compartidos, ventas, ivaSinCredito, gastosEquipos,
+  // La caja es global: si el chequeo cruza meses, cada F29 pendiente se
+  // reserva una vez en su propio período, incluido el mes actual.
+  const ivaMensualPendiente = periodos.every(p => p.sii)
+    ? periodos.reduce((suma, p) => suma + (p.sii?.saldo ?? 0), 0)
+    : null;
+  return { n: { ...n, reparto: caja.reparto }, caja, repartoOperativos, compartidos, ventas, ivaSinCredito, gastosEquipos, ivaMensualPendiente,
     retirosSinAsignar: Boolean(retirosSinAsignar.data?.length), retiros, sii: periodos.find(p => p.periodo === mesActual)?.sii ?? null, tenant: tenant.data };
 }
 

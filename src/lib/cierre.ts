@@ -8,6 +8,7 @@
 //   − comisión de la máquina de tarjetas.
 // Reparto (reglas vigentes, no cambian): Isadora % de lo vendido en lentes,
 // ahorro % de lo que queda, resto mitad mamá y mitad Pablo.
+import { comisionDeTarjetas } from "./caja";
 import { calcularSueldos, type BaseComision } from "./sueldos";
 
 export type EntradaCierre = {
@@ -39,7 +40,7 @@ export type Cierre = {
 };
 
 export function calcularCierre(e: EntradaCierre): Cierre {
-  const comisionTarjeta = Math.round((e.cobradoDebito * e.pctDebito + e.cobradoCredito * e.pctCredito) / 100);
+  const comisionTarjeta = comisionDeTarjetas(e.cobradoDebito, e.cobradoCredito, e.pctDebito, e.pctCredito);
   const costos = e.costoCristales + e.costoMarcos + (e.costoOtrosProductos ?? 0) + e.gastosOperativo + comisionTarjeta;
   const utilidad = e.vendido - costos;
   const s = calcularSueldos(e.vendido, utilidad, {
