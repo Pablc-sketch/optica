@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import BotonImprimir from "@/components/boton-imprimir";
 import { distanciaCristal, dpParaPedido, indicacionesDePedido } from "@/lib/cristales";
+import { ESTADOS_PEDIDO_CRISTALES } from "@/lib/entregas";
 import {
   ZONA_CHILE,
   diaEnChile,
@@ -34,8 +35,6 @@ const ORIGENES = [
   { valor: "stock" as const, etiqueta: "Stock", titulo: "Pedido de stock" },
 ];
 
-const ESTADOS_PENDIENTES = ["recepcion", "laboratorio"];
-
 function fmtOjo(esf: number | null, cil: number | null, eje: number | null): string {
   if (esf === null && cil === null) return "—";
   const partes: string[] = [];
@@ -58,12 +57,16 @@ export default async function LaboratorioPage({
   const desde = params.desde || restarDias(hasta, 7);
 
   const supabase = await createClient();
+  const paresDelOrigen = [
+    `and(origen_cristal.eq.${origen},or(par_cancelado.is.null,par_cancelado.eq.2))`,
+    `and(origen_cristal_2.eq.${origen},or(tipo_lente_2.not.is.null,tratamiento_2.not.is.null),or(par_cancelado.is.null,par_cancelado.eq.1))`,
+  ].join(",");
 
   let query = supabase
     .from("ordenes_trabajo")
     .select(
       `folio, fecha_ingreso, tipo_lente, rango_receta, tratamiento, posicion, tipo_lente_2, tratamiento_2, posicion_2,
-       origen_cristal, origen_cristal_2,
+       origen_cristal, origen_cristal_2, par_cancelado,
        diseno_laboratorio, diseno_laboratorio_2, marco_propio, marco_propio_2, marco_descripcion, marco_descripcion_2, marco_codigo, marco_codigo_2,
        pacientes:paciente_id (nombre),
        recetas:receta_id (od_esfera, od_cilindro, od_eje, od_add, oi_esfera, oi_cilindro, oi_eje, oi_add, dp, altura),
@@ -73,13 +76,14 @@ export default async function LaboratorioPage({
     // Cada cristal de la orden va en la hoja de SU origen: lejos de stock y
     // cerca tallado son dos pedidos distintos. Antes se filtraba solo por el
     // primero, y el segundo par salía en la hoja equivocada (o en ninguna).
-    .or(`origen_cristal.eq.${origen},origen_cristal_2.eq.${origen}`);
+    .neq("estado", "cancelado")
+    .or(paresDelOrigen);
 
   query = modoFecha
     ? // Los límites llevan el desfase de Chile. Sin él, Postgres interpreta
       // la hora como UTC y deja fuera las órdenes de la tarde.
       query.gte("fecha_ingreso", inicioDelDia(desde)).lte("fecha_ingreso", finDelDia(hasta))
-    : query.in("estado", ESTADOS_PENDIENTES);
+    : query.in("estado", ESTADOS_PEDIDO_CRISTALES);
 
   const [otsRes, tenantRes, ultimaRes, nombresLabRes] = await Promise.all([
     query.order("folio", { ascending: true }),
@@ -90,7 +94,8 @@ export default async function LaboratorioPage({
       ? supabase
           .from("ordenes_trabajo")
           .select("fecha_ingreso")
-          .or(`origen_cristal.eq.${origen},origen_cristal_2.eq.${origen}`)
+          .neq("estado", "cancelado")
+          .or(paresDelOrigen)
           .order("fecha_ingreso", { ascending: false })
           .limit(1)
           .maybeSingle()
@@ -101,6 +106,7 @@ export default async function LaboratorioPage({
       .from("costos_cristales")
       .select("tipo_lente, tratamiento, nombre_laboratorio, material_stock, material_laboratorio"),
   ]);
+  if (otsRes.error) throw new Error("No se pudo cargar el pedido de cristales.");
 
   // Un solo registro por tipo + tratamiento (no cambia según el rango).
   type NombreLab = { nombre: string | null; matStock: string | null; matLab: string | null };
@@ -310,8 +316,8 @@ export default async function LaboratorioPage({
                     const referencia = [codigo ?? m?.sku, m?.color].filter(Boolean).join(" ") || m?.nombre;
                     return [referencia, descrito ? `Marco ${descrito}` : ""].filter(Boolean).join(" · ") || "—";
                   };
-                  const vaPrimero = ot.origen_cristal === origen;
-                  const tieneSegundo = Boolean(ot.tipo_lente_2 || ot.tratamiento_2) && ot.origen_cristal_2 === origen;
+                  const vaPrimero = ot.par_cancelado !== 1 && ot.origen_cristal === origen;
+                  const tieneSegundo = ot.par_cancelado !== 2 && Boolean(ot.tipo_lente_2 || ot.tratamiento_2) && ot.origen_cristal_2 === origen;
                   const filas = [];
                   if (vaPrimero) filas.push(
                     <tr key={`${ot.folio}-1`} className="border-b border-neutral-200 align-top">
@@ -334,7 +340,8 @@ export default async function LaboratorioPage({
                           {vaPrimero ? "↳ " : ""}#{ot.folio}
                         </td>
                         <td className="py-1.5 pr-2 text-neutral-500">
-                          {nombrePaciente} ({vaPrimero ? "2° par, mismo pedido" : "2° par — el 1° va en la otra hoja"})
+                          {nombrePaciente}
+                          {ot.par_cancelado !== 1 && (vaPrimero ? " (2° par, mismo pedido)" : " (2° par — el 1° va en la otra hoja)")}
                         </td>
                         {celdasOjos(ot.posicion_2)}
                         <td className="py-1.5 pr-2">{fmtMarco(marco2, ot.marco_propio_2, ot.marco_descripcion_2, ot.marco_codigo_2)}</td>

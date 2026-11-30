@@ -60,3 +60,11 @@ it("muestra una OT con sedes contradictorias fuera de los folios para las bolsas
   expect(html).toContain("OT #301");
   expect(html).not.toContain("Folios para las bolsas");
 });
+
+it("cuenta solo el par que se fabrica al preparar las bolsas", async () => {
+  datos([{ ...baseOT, tipo_lente_2: "Monofocal", tratamiento_2: "Tratamiento de cerca", par_cancelado: 2 }]);
+  const html = renderToStaticMarkup(await TableroOT());
+  expect(html).toContain("OT #301 · 1 OT · 1 par");
+  expect(html).toContain("Par 2 cancelado para el pedido");
+  expect(html).not.toContain("Tratamiento de cerca");
+});

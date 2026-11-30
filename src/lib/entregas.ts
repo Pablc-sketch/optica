@@ -2,7 +2,10 @@ export type EstadoOTEntrega = {
   estado: string;
   tipo_lente: string | null;
   tipo_lente_2: string | null;
+  par_cancelado?: number | null;
 };
+
+export const ESTADOS_PEDIDO_CRISTALES = ["recepcion", "laboratorio"];
 
 export const ESTADOS_ENTREGA: Record<string, string> = {
   recepcion: "Recepción",
@@ -12,6 +15,7 @@ export const ESTADOS_ENTREGA: Record<string, string> = {
 };
 
 export function paresOT(ot: EstadoOTEntrega) {
+  if (ot.par_cancelado === 1 || ot.par_cancelado === 2) return 1;
   return Number(Boolean(ot.tipo_lente?.trim())) + Number(Boolean(ot.tipo_lente_2?.trim())) || 1;
 }
 

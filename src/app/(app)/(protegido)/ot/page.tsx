@@ -39,7 +39,7 @@ export default async function TableroOT() {
     leerTodas((a, b) => supabase
       .from("ordenes_trabajo")
       .select(
-        "id, paciente_id, folio, estado, tipo_lente, tratamiento, posicion, tipo_lente_2, tratamiento_2, posicion_2, fecha_ingreso, fecha_entrega_estimada, operativo_id, recetas:receta_id(operativo_id), pacientes:paciente_id(nombre, telefono)"
+        "id, paciente_id, folio, estado, tipo_lente, tratamiento, posicion, tipo_lente_2, tratamiento_2, posicion_2, par_cancelado, fecha_ingreso, fecha_entrega_estimada, operativo_id, recetas:receta_id(operativo_id), pacientes:paciente_id(nombre, telefono)"
       )
       .not("estado", "in", "(entregado,cancelado)")
       .order("fecha_ingreso").order("id").range(a, b)),
@@ -220,18 +220,20 @@ export default async function TableroOT() {
                       <p className="min-w-0 break-words text-sm font-medium">{paciente?.nombre ?? "—"}</p>
                       {sede && <p className="text-xs font-semibold text-brand-dark">{sede.nombre}</p>}
                       {revisar && <p className="text-xs font-semibold text-amber-800">Revisar operativo</p>}
-                      <p className="truncate text-xs text-tinta-suave">
+                      {ot.par_cancelado !== 1 && <p className="truncate text-xs text-tinta-suave">
                         {[ot.tipo_lente, ot.posicion ? `(${ot.posicion})` : null, ot.tratamiento]
                           .filter(Boolean)
                           .join(" · ")}
-                      </p>
-                      {(ot.tipo_lente_2 || ot.tratamiento_2) && (
+                      </p>}
+                      {ot.par_cancelado !== 2 && (ot.tipo_lente_2 || ot.tratamiento_2) && (
                         <p className="truncate text-xs text-tinta-suave">
-                          + {[ot.tipo_lente_2, ot.posicion_2 ? `(${ot.posicion_2})` : null, ot.tratamiento_2]
+                          {ot.par_cancelado === 1 ? "" : "+ "}
+                          {[ot.tipo_lente_2, ot.posicion_2 ? `(${ot.posicion_2})` : null, ot.tratamiento_2]
                             .filter(Boolean)
                             .join(" · ")}
                         </p>
                       )}
+                      {ot.par_cancelado && <p className="text-xs font-semibold text-amber-800">Par {ot.par_cancelado} cancelado para el pedido</p>}
                       <p className="text-xs text-tinta-suave">
                         Tomada el {fechaLegible(diaEnChile(ot.fecha_ingreso))}
                       </p>

@@ -6,6 +6,8 @@
 // Código puro: recibe las ventas ya leídas y devuelve la clasificación, para
 // poder probarlo caso a caso.
 
+import { paresOT, type EstadoOTEntrega } from "./entregas";
+
 export type OrdenDeVenta = { id: string; estado: string; pares: number };
 export type VentaParaAviso = {
   id: string;
@@ -89,11 +91,11 @@ export async function cargarVentasParaAviso(
     .from("ventas")
     .select(
       `id, total, anulada, paciente_id, pacientes:paciente_id (nombre, telefono), pagos_abonos (monto),
-       venta_items (ot_id, ordenes_trabajo:ot_id (id, estado, tipo_lente, tipo_lente_2))`
+       venta_items (ot_id, ordenes_trabajo:ot_id (id, estado, tipo_lente, tipo_lente_2, par_cancelado))`
     )
     .eq("operativo_id", operativoId);
   if (error) return { ventas: [], error: error.message as string };
-  type Ot = { id: string; estado: string; tipo_lente: string | null; tipo_lente_2: string | null };
+  type Ot = EstadoOTEntrega & { id: string };
   type Fila = {
     id: string;
     total: number;
@@ -109,7 +111,7 @@ export async function cargarVentasParaAviso(
     for (const item of v.venta_items ?? []) {
       const ot = Array.isArray(item.ordenes_trabajo) ? item.ordenes_trabajo[0] : item.ordenes_trabajo;
       if (ot && !ordenes.has(ot.id)) {
-        ordenes.set(ot.id, { id: ot.id, estado: ot.estado, pares: (ot.tipo_lente ? 1 : 0) + (ot.tipo_lente_2 ? 1 : 0) || 1 });
+        ordenes.set(ot.id, { id: ot.id, estado: ot.estado, pares: paresOT(ot) });
       }
     }
     return {

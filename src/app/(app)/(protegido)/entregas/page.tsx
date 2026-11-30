@@ -73,7 +73,7 @@ export default async function Entregas({ searchParams }: {
   const { chequeo: chequeoId, op: operativoId } = await searchParams;
   const [ots, ops, chequeos] = await Promise.all([
     leerTodas((a, b) => supabase.from("ordenes_trabajo")
-      .select("id,folio,estado,tipo_lente,tipo_lente_2,fecha_ingreso,operativo_id,recetas:receta_id(operativo_id),pacientes:paciente_id(nombre,telefono),venta_items(venta_id)")
+      .select("id,folio,estado,tipo_lente,tipo_lente_2,par_cancelado,fecha_ingreso,operativo_id,recetas:receta_id(operativo_id),pacientes:paciente_id(nombre,telefono),venta_items(venta_id)")
       .eq("tenant_id", tenantId).not("estado", "in", "(entregado,cancelado)").order("folio").order("id").range(a, b)),
     leerTodas((a, b) => supabase.from("operativos")
       .select("id,nombre,fecha,chequeo_id,fecha_entrega_estimada,hora_entrega,lugar_entrega,direccion,estado")
@@ -95,7 +95,7 @@ export default async function Entregas({ searchParams }: {
   const lotes = [];
   for (let i = 0; i < ventasIds.length; i += 100) lotes.push(ventasIds.slice(i, i + 100));
   const resultados = await Promise.all(lotes.map(ids => leerTodas((a, b) => supabase.from("ventas")
-    .select("id,total,operativo_id,pacientes:paciente_id(nombre,telefono),pagos_abonos(monto),venta_items(ot_id,ordenes_trabajo:ot_id(estado,tipo_lente,tipo_lente_2))")
+    .select("id,total,operativo_id,pacientes:paciente_id(nombre,telefono),pagos_abonos(monto),venta_items(ot_id,ordenes_trabajo:ot_id(estado,tipo_lente,tipo_lente_2,par_cancelado))")
     .eq("tenant_id", tenantId).eq("anulada", false).in("id", ids).order("id").range(a, b))));
   if (resultados.some(res => res.error)) return <CargaFallida />;
 
