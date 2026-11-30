@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { requerirPerfil, SinPermiso } from "@/lib/autorizacion";
-import { ESTADOS_PEDIDO_CRISTALES } from "@/lib/entregas";
 import { revalidarOperacionVenta } from "@/lib/revalidar-venta";
 
 const SIGUIENTE: Record<string, string> = {
@@ -73,28 +72,23 @@ export async function cambiarParOT(_estado: { error?: string }, formData: FormDa
   const revision = String(formData.get("revision") ?? "");
   const par = Number(formData.get("par"));
   const operacion = formData.get("operacion");
+  const marco = String(formData.get("marco_venta") ?? "") || null;
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
       !Number.isFinite(Date.parse(revision)) || (par !== 1 && par !== 2) ||
       (operacion !== "cancelar" && operacion !== "reactivar")) {
     return { error: "La solicitud de cambio de par no es válida." };
   }
 
-  const { supabase, tenantId } = perfil;
-  const cancelar = operacion === "cancelar";
-  const cambio = supabase.from("ordenes_trabajo")
-    .update({ par_cancelado: cancelar ? par : null })
-    .eq("id", id).eq("tenant_id", tenantId).eq("updated_at", revision)
-    .in("estado", ESTADOS_PEDIDO_CRISTALES);
-  const { data, error } = await (cancelar ? cambio.is("par_cancelado", null) : cambio.eq("par_cancelado", par))
-    .select("id").maybeSingle();
-  if (error) return { error: "No se pudo cambiar el par. Verifica que la OT tenga dos pares y siga en recepción o laboratorio." };
-  if (!data) return { error: "La orden cambió desde que la abriste. Recarga para ver su estado." };
+  const { error } = await perfil.supabase.rpc("ajustar_par_ot", {
+    p_ot: id, p_par: par, p_reactivar: operacion === "reactivar", p_revision: revision, p_marco: marco,
+  });
+  if (error) return { error: error.message };
 
   revalidatePath(`/ot/${id}`);
-  revalidatePath("/ot");
   revalidatePath("/laboratorio");
-  revalidatePath("/entregas");
   revalidatePath("/avisos");
+  revalidatePath("/caja");
+  revalidarOperacionVenta();
   return {};
 }
 

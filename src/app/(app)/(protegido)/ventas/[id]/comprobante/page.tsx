@@ -248,6 +248,9 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
               <span>{saldo > 0 ? "Saldo pendiente" : "Pagado"}</span>
               <span>{saldo > 0 ? clp(saldo) : "✓"}</span>
             </p>
+            {saldo < 0 && <p className="mt-2 flex justify-between font-bold">
+              <span>Saldo a favor</span><span>{clp(-saldo)}</span>
+            </p>}
           </div>
         )}
 

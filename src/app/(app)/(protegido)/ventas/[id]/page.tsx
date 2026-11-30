@@ -34,6 +34,7 @@ export default async function EditarVenta({ params }: { params: Promise<{ id: st
     .eq("id", id)
     .single();
   if (!venta) notFound();
+  const pagado = (venta.pagos_abonos ?? []).reduce((suma, abono) => suma + abono.monto, 0);
 
   const devoluciones = venta.anulada && admin ? await supabase.from("devoluciones_venta")
     .select("abono_id,monto,caja,devuelto_en,referencia").eq("venta_id", id).order("abono_id") : null;
@@ -65,6 +66,14 @@ export default async function EditarVenta({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
+      {!venta.anulada && (
+        <dl className="grid grid-cols-2 gap-3 rounded-xl bg-white p-4 text-sm shadow-sm sm:grid-cols-4">
+          <div><dt>Compra</dt><dd className="font-bold">{clp(venta.total)}</dd></div>
+          <div><dt>Pagado</dt><dd className="font-bold">{clp(pagado)}</dd></div>
+          <div><dt>Por cobrar</dt><dd className="font-bold">{clp(Math.max(0, venta.total - pagado))}</dd></div>
+          {pagado > venta.total && <div><dt>Saldo a favor</dt><dd className="font-bold">{clp(pagado - venta.total)}</dd></div>}
+        </dl>
+      )}
       {!venta.anulada && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Link href={`/ventas/${venta.id}/reembolso`} className="rounded-xl bg-brand px-3 py-3 text-center font-semibold text-white">
