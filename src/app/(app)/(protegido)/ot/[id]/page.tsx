@@ -5,6 +5,7 @@ import CajaFormulario from "@/components/caja-formulario";
 import EliminarOT from "../eliminar-ot";
 import { actualizarOT, cambiarParOT } from "@/lib/actions/ot";
 import { ESTADOS_PEDIDO_CRISTALES } from "@/lib/entregas";
+import { clp } from "@/lib/clp";
 import { formatearRut } from "@/lib/rut";
 import { formatearTelefono } from "@/lib/formato";
 import { diaEnChile, fechaLegible } from "@/lib/fechas";
@@ -154,6 +155,18 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
     return distancia === "lejos" || distancia === "cerca" ? `${tipo} ${distancia}` : tipo;
   };
   const controlarPares = ESTADOS_PEDIDO_CRISTALES.includes(ot.estado) && ["admin", "clinico"].includes(rolRes.data);
+  const vinculo = controlarPares && tieneSegundoCristal ? await supabase.from("venta_items")
+    .select("ventas:venta_id!inner(total,pagos_abonos(monto),venta_items(id,ot_id,cristal_slot,descripcion,cantidad,precio_unitario,descuento,productos:producto_id(categoria)))")
+    .eq("ot_id", ot.id).eq("ventas.anulada", false).limit(1).maybeSingle() : null;
+  type ItemVenta = { id: string; ot_id: string | null; cristal_slot: number | null; descripcion: string;
+    cantidad: number; precio_unitario: number; descuento: number; productos: { categoria: string } | null };
+  const venta = vinculo?.data?.ventas as unknown as {
+    total: number; pagos_abonos: { monto: number }[]; venta_items: ItemVenta[];
+  } | null;
+  const pagado = (venta?.pagos_abonos ?? []).reduce((suma, pago) => suma + pago.monto, 0);
+  const pendientesDeAjustar = new Set(venta?.venta_items.filter(i => i.ot_id === ot.id).map(i => i.cristal_slot));
+  const marcosVenta = venta?.venta_items.filter(i => i.ot_id === null && i.cantidad === 1
+    && (i.productos?.categoria === "armazon" || /^marco(?:\s|·|:|$)/i.test(i.descripcion))) ?? [];
   const pares = [
     { numero: 1, nombre: tipoConDistancia(ot.tipo_lente, distancia1), tratamiento: ot.tratamiento },
     { numero: 2, nombre: tipoConDistancia(ot.tipo_lente_2, distancia2), tratamiento: ot.tratamiento_2 },
@@ -178,9 +191,15 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
       {tieneSegundoCristal && (controlarPares || ot.par_cancelado) && (
         <section className="space-y-2 rounded-2xl bg-crema-claro p-4 shadow-sm print:hidden">
           <h2 className="font-semibold text-brand-dark">Pares para el pedido de cristales</h2>
+          {venta && <p className="text-xs text-tinta-suave">
+            Venta {clp(venta.total)} · Pagó {clp(pagado)} · Por cobrar {clp(Math.max(0, venta.total - pagado))}
+            {pagado > venta.total && ` · A favor ${clp(pagado - venta.total)}`}
+          </p>}
           <ul className="divide-y divide-tinta-suave/20">
             {pares.map(par => {
               const cancelado = ot.par_cancelado === par.numero;
+              const ajustar = cancelado && pendientesDeAjustar.has(par.numero);
+              const reactivar = cancelado && !ajustar;
               return (
                 <li key={par.numero} className="py-2 text-sm">
                   <p><b>Par {par.numero} · {par.nombre}</b>{par.tratamiento && ` · ${par.tratamiento}`}</p>
@@ -188,23 +207,40 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
                   {controlarPares && (cancelado || !ot.par_cancelado) && (
                     <details className="mt-1">
                       <summary className="cursor-pointer font-semibold text-brand-dark underline">
-                        {cancelado ? "Reactivar este par" : "Cancelar este par"}
+                        {reactivar ? "Reactivar este par" : ajustar ? "Actualizar el saldo de la venta" : "Cancelar este par"}
                       </summary>
                       <div className="mt-2">
-                        <CajaFormulario guardar={cambiarParOT} texto={cancelado ? "Reactivar par" : "Confirmar cancelación del par"}>
+                        <CajaFormulario guardar={cambiarParOT} texto={reactivar ? "Reactivar par" : ajustar ? "Ajustar venta" : "Confirmar cancelación del par"}>
                           <input type="hidden" name="ot_id" value={ot.id} />
                           <input type="hidden" name="revision" value={ot.updated_at} />
                           <input type="hidden" name="par" value={par.numero} />
-                          <input type="hidden" name="operacion" value={cancelado ? "reactivar" : "cancelar"} />
+                          <input type="hidden" name="operacion" value={reactivar ? "reactivar" : "cancelar"} />
                           <p className="text-tinta-suave">
-                            {cancelado
-                              ? "El par volverá al pedido de cristales."
-                              : "Se retira este par del pedido de cristales. Si ya lo enviaste, avisa al proveedor."}
+                            {reactivar ? "El par volverá al pedido y al total de la venta."
+                              : "Se retira este par del pedido y se recalcula el saldo de la venta. Si ya enviaste el pedido, avisa al proveedor."}
                           </p>
+                          {!reactivar && marcosVenta.length > 0 && <label className="grid gap-1 text-sm">
+                            Marco de este par
+                            <select name="marco_venta" className="rounded-lg border border-tinta-suave/30 bg-white px-3 py-2">
+                              <option value="">Identificar automáticamente</option>
+                              {marcosVenta.map(i => <option key={i.id} value={i.id}>
+                                {i.descripcion} · {clp(i.precio_unitario - i.descuento)}
+                              </option>)}
+                            </select>
+                          </label>}
                         </CajaFormulario>
                       </div>
                     </details>
                   )}
+                  {controlarPares && ajustar && <details className="mt-1">
+                    <summary className="cursor-pointer font-semibold text-brand-dark underline">Reactivar este par</summary>
+                    <CajaFormulario guardar={cambiarParOT} texto="Reactivar par">
+                      <input type="hidden" name="ot_id" value={ot.id} />
+                      <input type="hidden" name="revision" value={ot.updated_at} />
+                      <input type="hidden" name="par" value={par.numero} />
+                      <input type="hidden" name="operacion" value="reactivar" />
+                    </CajaFormulario>
+                  </details>}
                 </li>
               );
             })}

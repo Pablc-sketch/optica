@@ -103,6 +103,9 @@ export default function TarjetaCobro({ fila, mercadoPago = false }: { fila: Fila
           <p className="text-xs text-tinta-suave tabular-nums">
             de {clp(fila.total)} · pagó {clp(fila.pagado)}
           </p>
+          {fila.pagado > fila.total && <p className="text-xs font-semibold text-emerald-800">
+            Saldo a favor {clp(fila.pagado - fila.total)}
+          </p>}
         </div>
       </div>
 

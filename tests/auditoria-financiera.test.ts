@@ -64,6 +64,16 @@ it("una venta de tres pares con dos órdenes de trabajo se cuenta una sola vez",
   expect(n.filas[0].desglose).toMatchObject({ totalCristales: 75_000, totalArmazones: 9000 + 14_000 + 5000 });
 });
 
+it("un ajuste de par conserva el pago y el saldo a favor no reduce la deuda de otra venta", () => {
+  const ventas = [
+    { total: 38_000, pagos_abonos: [{ monto: 40_000, medio_pago: "efectivo" }] },
+    { total: 12_000, pagos_abonos: [] },
+  ];
+  expect(numerosDeOperativo(sede(), ventas, 0, 0)).toMatchObject({
+    vendido: 50_000, cobrado: 40_000, porCobrar: 12_000,
+  });
+});
+
 describe("cuadre de caja y gastos en la pantalla", () => {
   const armar = (saldos: Record<string, unknown>) => {
     const n = resumirChequeo([sede()], [], ventaControl(180_000), 0, 0, 0, 0, 0, 25_000);

@@ -52,6 +52,8 @@ export function numerosDeOperativo(
     pagos.filter(f).reduce((s, p) => s + p.monto, 0);
   const vendido = ventas.reduce((s, v) => s + v.total, 0);
   const cobrado = suma(() => true);
+  const porCobrar = ventas.reduce((s, v) =>
+    s + Math.max(0, v.total - (v.pagos_abonos ?? []).reduce((abonos, pago) => abonos + pago.monto, 0)), 0);
   const gastos = gastosDeOperativo(op);
   const cierre = calcularCierre({
     vendido,
@@ -68,5 +70,5 @@ export function numerosDeOperativo(
     comisionVendedoraBase: op.comision_vendedora_base as BaseComision,
     ahorroPct: Number(op.ahorro_pct),
   });
-  return { vendido, cobrado, porCobrar: Math.max(0, vendido - cobrado), gastos, desglose, cierre };
+  return { vendido, cobrado, porCobrar, gastos, desglose, cierre };
 }

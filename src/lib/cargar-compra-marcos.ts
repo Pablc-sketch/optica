@@ -22,7 +22,7 @@ export async function cargarCompraMarcos(
 ) {
   const [ots, catalogo, conteos, tenant] = await Promise.all([
     leerTodas((a, b) => supabase.from("ordenes_trabajo").select(
-      "id,folio,tipo_lente,tipo_lente_2,armazon_producto_id,armazon_producto_id_2,marco_propio,marco_propio_2,marco_codigo,marco_codigo_2,marco_descripcion,marco_descripcion_2,operativos:operativo_id(nombre),venta_items(venta_id)"
+      "id,folio,tipo_lente,tipo_lente_2,par_cancelado,armazon_producto_id,armazon_producto_id_2,marco_propio,marco_propio_2,marco_codigo,marco_codigo_2,marco_descripcion,marco_descripcion_2,operativos:operativo_id(nombre),venta_items(venta_id)"
     ).eq("tenant_id", tenantId).not("estado", "in", "(listo,entregado,cancelado)").order("id").range(a, b)),
     leerTodas((a, b) => supabase.from("productos")
       .select("id,sku,marca,material,color,proveedores:proveedor_id(nombre),inventario(stock_actual)")
@@ -64,7 +64,7 @@ export async function cargarCompraMarcos(
     return [
       { ...datos, par: 1, lente: ot.tipo_lente, producto: ot.armazon_producto_id, propio: ot.marco_propio, codigo: ot.marco_codigo, descripcion: ot.marco_descripcion },
       { ...datos, par: 2, lente: ot.tipo_lente_2, producto: ot.armazon_producto_id_2, propio: ot.marco_propio_2, codigo: ot.marco_codigo_2, descripcion: ot.marco_descripcion_2 },
-    ].filter(par => par.lente);
+    ].filter(par => par.lente && par.par !== ot.par_cancelado);
   });
   const productos = catalogo.data.map(p => ({
     id: p.id as string, sku: p.sku as string | null, marca: p.marca as string | null,
