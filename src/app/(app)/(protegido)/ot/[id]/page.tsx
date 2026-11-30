@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import BotonImprimir from "@/components/boton-imprimir";
+import CajaFormulario from "@/components/caja-formulario";
 import EliminarOT from "../eliminar-ot";
-import { actualizarOT } from "@/lib/actions/ot";
+import { actualizarOT, cambiarParOT } from "@/lib/actions/ot";
+import { ESTADOS_PEDIDO_CRISTALES } from "@/lib/entregas";
 import { formatearRut } from "@/lib/rut";
 import { formatearTelefono } from "@/lib/formato";
 import { diaEnChile, fechaLegible } from "@/lib/fechas";
@@ -82,7 +84,7 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
         `id, folio, estado, tipo_lente, rango_receta, tratamiento, origen_cristal, proveedor_lab_id, posicion,
          armazon_producto_id, marco_propio, tipo_lente_2, rango_receta_2, tratamiento_2, armazon_producto_id_2,
          marco_propio_2, posicion_2, origen_cristal_2, marco_descripcion, marco_descripcion_2, marco_codigo, marco_codigo_2,
-         fecha_ingreso, fecha_entrega_estimada, fecha_entrega_real, notas,
+         fecha_ingreso, fecha_entrega_estimada, fecha_entrega_real, notas, par_cancelado, updated_at,
          pacientes:paciente_id (nombre, rut, telefono, diabetes, hipertension, glaucoma, cirugia_ocular, alergias),
          recetas:receta_id (fecha, tipo, od_esfera, od_cilindro, od_eje, od_add, oi_esfera, oi_cilindro, oi_eje, oi_add, av_od, av_oi, dp, altura, notas),
          productos:armazon_producto_id (sku, nombre, marca, color),
@@ -151,6 +153,11 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
     if (!tipo) return "—";
     return distancia === "lejos" || distancia === "cerca" ? `${tipo} ${distancia}` : tipo;
   };
+  const controlarPares = ESTADOS_PEDIDO_CRISTALES.includes(ot.estado) && ["admin", "clinico"].includes(rolRes.data);
+  const pares = [
+    { numero: 1, nombre: tipoConDistancia(ot.tipo_lente, distancia1), tratamiento: ot.tratamiento },
+    { numero: 2, nombre: tipoConDistancia(ot.tipo_lente_2, distancia2), tratamiento: ot.tratamiento_2 },
+  ];
   const fmtMarco = (m: Marco | null, propio: boolean, descrito: string | null, codigo: string | null) => {
     const sku = codigo ?? (propio ? null : m?.sku);
     const nombre = propio ? "Marco propio del paciente" : [m?.marca, m?.nombre, m?.color].filter(Boolean).join(" ");
@@ -167,6 +174,43 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
           {rolRes.data === "admin" && <EliminarOT otId={ot.id} folio={ot.folio} irALista />}
         </div>
       </div>
+
+      {tieneSegundoCristal && (controlarPares || ot.par_cancelado) && (
+        <section className="space-y-2 rounded-2xl bg-crema-claro p-4 shadow-sm print:hidden">
+          <h2 className="font-semibold text-brand-dark">Pares para el pedido de cristales</h2>
+          <ul className="divide-y divide-tinta-suave/20">
+            {pares.map(par => {
+              const cancelado = ot.par_cancelado === par.numero;
+              return (
+                <li key={par.numero} className="py-2 text-sm">
+                  <p><b>Par {par.numero} · {par.nombre}</b>{par.tratamiento && ` · ${par.tratamiento}`}</p>
+                  {cancelado && <p className="font-medium text-amber-800">Cancelado para el pedido</p>}
+                  {controlarPares && (cancelado || !ot.par_cancelado) && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer font-semibold text-brand-dark underline">
+                        {cancelado ? "Reactivar este par" : "Cancelar este par"}
+                      </summary>
+                      <div className="mt-2">
+                        <CajaFormulario guardar={cambiarParOT} texto={cancelado ? "Reactivar par" : "Confirmar cancelación del par"}>
+                          <input type="hidden" name="ot_id" value={ot.id} />
+                          <input type="hidden" name="revision" value={ot.updated_at} />
+                          <input type="hidden" name="par" value={par.numero} />
+                          <input type="hidden" name="operacion" value={cancelado ? "reactivar" : "cancelar"} />
+                          <p className="text-tinta-suave">
+                            {cancelado
+                              ? "El par volverá al pedido de cristales."
+                              : "Se retira este par del pedido de cristales. Si ya lo enviaste, avisa al proveedor."}
+                          </p>
+                        </CajaFormulario>
+                      </div>
+                    </details>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <details id="corregir-ot" className="scroll-mt-32 rounded-2xl bg-crema-claro p-4 shadow-sm print:hidden">
         <summary className="cursor-pointer font-semibold text-brand-dark">
@@ -415,9 +459,9 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
             laboratorio los sigue recibiendo en /laboratorio. Dos cristales
             (lejos y cerca por separado) comparten esta misma OT — cada uno
             con su propio marco, para no mezclarlos al empacar. */}
-        <div className="mt-3 rounded border-2 border-neutral-400 p-3 text-sm">
+        {ot.par_cancelado !== 1 && <div className="mt-3 rounded border-2 border-neutral-400 p-3 text-sm">
           <p className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-500">
-            {tieneSegundoCristal ? "Cristal 1" : "Cristal"}
+            {tieneSegundoCristal && !ot.par_cancelado ? "Cristal 1" : "Cristal"}
           </p>
           <p className="text-base">
             <span className="font-semibold">Tipo:</span>{" "}
@@ -428,11 +472,11 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
           </p>
           <p><span className="font-semibold">Cristal / Tratamiento:</span> {ot.tratamiento ?? "—"}</p>
           <p><span className="font-semibold">Marco de este cristal:</span> {fmtMarco(marco, ot.marco_propio, ot.marco_descripcion, ot.marco_codigo)}</p>
-        </div>
+        </div>}
 
-        {tieneSegundoCristal && (
+        {tieneSegundoCristal && ot.par_cancelado !== 2 && (
           <div className="mt-3 rounded border-2 border-neutral-400 p-3 text-sm">
-            <p className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-500">Cristal 2</p>
+            <p className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-500">{ot.par_cancelado === 1 ? "Cristal" : "Cristal 2"}</p>
             <p className="text-base">
               <span className="font-semibold">Tipo:</span>{" "}
               <span className="font-bold">{tipoConDistancia(ot.tipo_lente_2, distancia2)}</span>

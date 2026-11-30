@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requerirPerfil, SinPermiso } from "@/lib/autorizacion";
+import { ESTADOS_PEDIDO_CRISTALES } from "@/lib/entregas";
 import { revalidarOperacionVenta } from "@/lib/revalidar-venta";
 
 const SIGUIENTE: Record<string, string> = {
@@ -58,6 +59,43 @@ export async function avanzarOT(formData: FormData) {
 // sin tener que borrar la OT ni pedirle ayuda a nadie.
 export async function retrocederOT(formData: FormData) {
   await moverOT(formData, "retroceder");
+}
+
+export async function cambiarParOT(_estado: { error?: string }, formData: FormData) {
+  let perfil;
+  try {
+    perfil = await requerirPerfil({ roles: ["admin", "clinico"], suscripcion: true });
+  } catch (e) {
+    if (e instanceof SinPermiso) return { error: e.message };
+    throw e;
+  }
+  const id = String(formData.get("ot_id") ?? "");
+  const revision = String(formData.get("revision") ?? "");
+  const par = Number(formData.get("par"));
+  const operacion = formData.get("operacion");
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
+      !Number.isFinite(Date.parse(revision)) || (par !== 1 && par !== 2) ||
+      (operacion !== "cancelar" && operacion !== "reactivar")) {
+    return { error: "La solicitud de cambio de par no es válida." };
+  }
+
+  const { supabase, tenantId } = perfil;
+  const cancelar = operacion === "cancelar";
+  const cambio = supabase.from("ordenes_trabajo")
+    .update({ par_cancelado: cancelar ? par : null })
+    .eq("id", id).eq("tenant_id", tenantId).eq("updated_at", revision)
+    .in("estado", ESTADOS_PEDIDO_CRISTALES);
+  const { data, error } = await (cancelar ? cambio.is("par_cancelado", null) : cambio.eq("par_cancelado", par))
+    .select("id").maybeSingle();
+  if (error) return { error: "No se pudo cambiar el par. Verifica que la OT tenga dos pares y siga en recepción o laboratorio." };
+  if (!data) return { error: "La orden cambió desde que la abriste. Recarga para ver su estado." };
+
+  revalidatePath(`/ot/${id}`);
+  revalidatePath("/ot");
+  revalidatePath("/laboratorio");
+  revalidatePath("/entregas");
+  revalidatePath("/avisos");
+  return {};
 }
 
 // Solo "lejos" o "cerca" son válidos; cualquier otra cosa (incluido vacío)
