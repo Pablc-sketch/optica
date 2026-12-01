@@ -1,4 +1,5 @@
 import { clp } from "./clp";
+import { saldoMercadoPagoParaCuadre } from "./caja-verificada";
 import { disponibleDelReparto } from "./datos-reparto-disponible";
 import type { cargarCajaChequeo } from "./datos-caja-chequeo";
 import type { saldosReparto } from "./datos-reparto-disponible";
@@ -102,15 +103,8 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
   const cuenta = saldos.cuenta;
   const cuentaDisponible = cuenta.estado === "disponible" ? cuenta.disponible
     : saldos.saldoConfirmado ?? (cuenta.estado === "reporte" ? cuenta.disponible : null);
-  // Cuadre: lo que debería haber en la cuenta según los registros de Lentia
-  // (cobros digitales − comisiones − gastos y retiros pagados desde la
-  // cuenta, de toda la óptica) contra el saldo real. Si no calza, hay un
-  // movimiento sin registrar: una compra pagada desde la cuenta, una
-  // transferencia a otra cuenta o un cobro que no se anotó.
   const cuentaSegunLentia = saldos.bancoRegistrado ?? null;
-  // Lo registrado incluye ventas con tarjeta que Mercado Pago quizá aún no
-  // libera: con el saldo en vivo se compara contra el total de la cuenta.
-  const cuentaParaCuadre = cuenta.estado === "disponible" ? cuenta.total : cuentaDisponible;
+  const cuentaParaCuadre = saldoMercadoPagoParaCuadre(cuenta, cuentaDisponible);
   const cuadreIncluyePorLiberar = cuenta.estado === "disponible";
   const diferenciaCuenta = cuentaParaCuadre !== null && cuentaSegunLentia !== null ? cuentaParaCuadre - cuentaSegunLentia : null;
 
