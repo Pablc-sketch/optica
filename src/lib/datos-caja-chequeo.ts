@@ -113,7 +113,7 @@ export async function cargarCajaChequeo(
     Promise.all(lotesGasto.map(lote => leerTodas((a, b) => supabase.from("gastos_asignaciones")
       .select(columnasAsignacion).eq("tenant_id", tenantId).in("gasto_id", lote).is("anulado_en", null).order("id").range(a, b)))),
     Promise.all(lotesGasto.map(lote => leerTodas((a, b) => supabase.from("caja_movimientos")
-      .select("id,gasto_id,monto").eq("tenant_id", tenantId).eq("tipo", "devolucion").in("gasto_id", lote).lte("fecha", hoy).order("id").range(a, b)))),
+      .select("id,gasto_id,monto").eq("tenant_id", tenantId).eq("tipo", "devolucion").is("anulado_en", null).in("gasto_id", lote).lte("fecha", hoy).order("id").range(a, b)))),
     Promise.all(lotesDe(externos).map(lote => leerTodas((a, b) => supabase.from("gastos_globales")
       .select(columnasGasto).eq("tenant_id", tenantId).in("id", lote).lte("fecha", hoy).order("id").range(a, b)))),
     Promise.all([...ventasPorPeriodo].map(async ([periodo, monto]) => ({
@@ -146,6 +146,8 @@ export async function cargarCajaChequeo(
   const reservaCompraPersonal = propios.filter(g => g.caja === "personal" && g.categoria === "compra_inventario")
     .reduce((suma, g) => suma + disponibleDeGasto(g, vinculados), 0);
   const iva = periodos.reduce((suma, p) => suma + ivaDelChequeo(p.monto, p.sii), 0);
+  const ivaMensualPendiente = periodos.every(p => p.sii !== null)
+    ? periodos.reduce((suma, p) => suma + (p.sii?.saldo ?? 0), 0) : null;
   const ivaSinCredito = periodos.some(p => p.monto > 0 && !p.sii?.registrado);
   const n = resumirChequeo(integrantes, datos.flatMap(([r]) => r.data ?? []) as AtencionChequeo[],
     ventas, gastosCompartidos,
@@ -156,7 +158,7 @@ export async function cargarCajaChequeo(
     vinculados, devoluciones.flatMap(res => res.data ?? []), retiros, gastosSii,
     { ahorroPct: Number(chequeo.ahorro_pct), parteMadrePct: Number(chequeo.reparto_pamela_pct ?? 50) }, equipos.cobertura);
   const repartoOperativos = repartoPorOperativo(n, caja, retiros, gastosDirectos);
-  return { n: { ...n, reparto: caja.reparto }, caja, repartoOperativos, compartidos, ventas, ivaSinCredito, gastosEquipos,
+  return { n: { ...n, reparto: caja.reparto }, caja, repartoOperativos, compartidos, ventas, ivaSinCredito, gastosEquipos, ivaMensualPendiente,
     retirosSinAsignar: Boolean(retirosSinAsignar.data?.length), retiros, sii: periodos.find(p => p.periodo === mesActual)?.sii ?? null, tenant: tenant.data };
 }
 

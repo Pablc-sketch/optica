@@ -68,7 +68,7 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
         : [equiposChequeo ? `Registrado para el chequeo ${clp(equiposChequeo)}` : "",
           diasEquipos ? `${diasEquipos} ${diasEquipos === 1 ? "sede" : "sedes"} con equipo` : "",
           coberturaEquipos ? `pagado ${clp(coberturaEquipos)}` : "",
-          pendiente("costo_equipos") > coberturaEquipos ? `falta pagar ${clp(pendiente("costo_equipos") - coberturaEquipos)}` : ""].filter(Boolean).join(" · ") },
+          pendiente("costo_equipos") > 0 ? `falta pagar ${clp(pendiente("costo_equipos"))}` : ""].filter(Boolean).join(" · ") },
     { clave: "tarjetas", titulo: "Comisión de tarjetas", monto: caja.comisionTarjeta, nota: "Lo que cobra Mercado Pago por débito y crédito" },
   ];
 
@@ -117,6 +117,7 @@ export function cuentasDelChequeo(datos: Datos, saldos: Saldos, chequeo?: Pick<C
   return {
     vendido: n.vendido, cobrado: n.cobrado, porCobrar: n.porCobrar, conSaldo: n.conSaldo,
     cobradoEfectivo, cobradoDigital: n.cobrado - cobradoEfectivo,
+    cajaRegistrada: caja.cajaRegistrada, liquidoRegistrado: caja.liquidoRegistrado,
     cuentaDisponible, cuentaPorLiberar: cuenta.estado === "disponible" ? Math.max(0, cuenta.total - cuenta.disponible) : 0,
     efectivo: saldos.efectivo,
     cuentaSegunLentia, diferenciaCuenta, cuadreIncluyePorLiberar,

@@ -5,6 +5,7 @@ import { GastoGeneralForm, GastoOperativoForm } from '@/components/registro-gast
 import SimuladorSalida from '@/components/simulador-salida';
 import { exigirRolPagina } from '@/lib/autorizacion';
 import { pendientePersonal } from '@/lib/caja-fuentes';
+import { asignarPagoEquipos, coberturaEquiposPorSede } from '@/lib/caja-chequeo';
 import { cargarCatalogoParaCotizar } from '@/lib/catalogo-laboratorio';
 import { numerosDeOperativo, type VentaParaCierre } from '@/lib/cierre-operativo';
 import { clp } from '@/lib/clp';
@@ -116,7 +117,7 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
   </>;
 
   const consultarGastos = () => leerTodas((a, b) => supabase.from('gastos_globales')
-    .select('id,operativo_id,fecha,descripcion,monto,categoria,caja,nota,monto_estimado')
+    .select('id,operativo_id,chequeo_id,fecha,descripcion,monto,categoria,caja,nota,monto_estimado')
     .eq('tenant_id', tenantId).order('id').range(a, b));
 
   if (vista === 'historial') {
@@ -159,7 +160,7 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
     supabase.from('tenants').select('comision_debito_pct,comision_credito_pct').eq('id', tenantId).single(),
     leerTodas((a, b) => supabase.from('recetas').select('id,paciente_id,operativo_id').eq('tenant_id', tenantId).order('id').range(a, b)),
     leerTodas((a, b) => supabase.from('impuestos_pagos').select('gasto_id').is('anulado_en', null).order('id').range(a, b)),
-    leerTodas((a, b) => supabase.from('caja_movimientos').select('id,gasto_id,monto').eq('tenant_id', tenantId).eq('tipo', 'devolucion').order('id').range(a, b)),
+    leerTodas((a, b) => supabase.from('caja_movimientos').select('id,gasto_id,monto,fecha,caja,anulado_en,motivo_anulacion').eq('tenant_id', tenantId).eq('tipo', 'devolucion').order('fecha', { ascending: false }).order('id').range(a, b)),
   ]);
   if (ventas.error || gastos.error || asignaciones.error || tenant.error || recetas.error || impuestosPagos.error || devoluciones.error) {
     return <div className="mx-auto max-w-6xl space-y-5">{encabezado}<p role="alert" className="rounded-xl bg-red-50 p-5">No se pudieron cargar todos los gastos. Recarga antes de registrar pagos.</p></div>;
@@ -172,6 +173,7 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
   const ventasValidas = ventas.data ?? [];
   const gastosValidos = gastos.data ?? [];
   const vinculos = asignaciones.data ?? [];
+  const equipos = coberturaEquiposPorSede(sedes, gastosValidos, vinculos);
   const filas = lista.map(sede => {
     const n = numerosDeOperativo(sede, ventasValidas.filter(v => v.operativo_id === sede.id) as unknown as VentaParaCierre[], debito, credito);
     const pagos = pagosConAsignaciones(gastosValidos.filter(g => g.operativo_id === sede.id), vinculos, sede.id);
@@ -179,18 +181,20 @@ export default async function VistaGastos({ filtros }: { filtros: FiltrosGastos 
     return {
       id: sede.id, nombre: sede.nombre, fecha: sede.fecha, vendido: n.vendido, cobrado: n.cobrado, utilidad: n.cierre.gananciaLiquida,
       costo: n.cierre.gastoTotal, atendidos, pares: n.desglose.marcos, costoFidesActual: sede.costo_fides_real,
-      costos: sede.pagos_saldados_en ? [] : costosDeSede(sede, n.desglose, pagos), costoMarco: sede.costo_marco_unitario,
+      costos: sede.pagos_saldados_en ? [] : asignarPagoEquipos(costosDeSede(sede, n.desglose, pagos), equipos.porSede.get(sede.id) ?? 0).costos,
+      costoMarco: sede.costo_marco_unitario,
       importes: Object.fromEntries(COSTOS.map(c => [c.clave, Number(sede[c.clave] ?? 0)])),
     };
   });
-  const personales = gastosValidos.filter(g => g.caja === 'personal').map(g => ({
-    ...g, pendiente: pendientePersonal(g.monto, (devoluciones.data ?? []).filter(d => d.gasto_id === g.id)),
-  })).filter(g => g.pendiente > 0).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const personales = gastosValidos.filter(g => g.caja === 'personal').map(g => {
+    const reintegros = (devoluciones.data ?? []).filter(d => d.gasto_id === g.id);
+    return { ...g, reintegros, pendiente: pendientePersonal(g.monto, reintegros.filter(d => !d.anulado_en)) };
+  }).sort((a, b) => Number(b.pendiente > 0) - Number(a.pendiente > 0) || a.fecha.localeCompare(b.fecha));
   const gastosSii = (impuestosPagos.data ?? []).map(p => p.gasto_id);
   const generales = gastosValidos.filter(g => !esPagoDeCosto(g.descripcion)
     && (g.operativo_id ? ids.has(g.operativo_id) : !idsFiltro.size && dentroFecha(g.fecha)));
   const overhead = generales.filter(g => !gastosSii.includes(g.id) && !g.descripcion.startsWith('SII F29 · ') && g.categoria !== 'compra_inventario')
-    .reduce((suma, gasto) => suma + disponibleDeGasto(gasto, vinculos), 0);
+    .reduce((suma, gasto) => suma + disponibleDeGasto(gasto, vinculos) - (equipos.porGasto.get(gasto.id) ?? 0), 0);
   const utilidad = filas.reduce((suma, fila) => suma + fila.utilidad, 0) - overhead;
   const vendido = filas.reduce((suma, fila) => suma + fila.vendido, 0);
   const costosTotales = filas.reduce((suma, fila) => suma + fila.costo, 0) + overhead;

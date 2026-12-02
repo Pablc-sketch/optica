@@ -24,7 +24,7 @@ beforeEach(()=>{
   vi.clearAllMocks();
   for(const k of Object.keys(tablas)) delete tablas[k];
   tablas.caja_global={data:{entro_efectivo:100000,salio_efectivo:0,entro_digital:200000,entro_debito:0,entro_credito:0,salio_digital:0},error:null};
-  tablas.caja_conteos={data:[{contado:100000,esperado:100000,created_at:'2026-11-01T12:00:00Z'}],error:null};
+  tablas.caja_conteos_con_libro={data:[{contado:100000,esperado:100000,esperado_vigente:100000,created_at:'2026-11-01T12:00:00Z'}],error:null};
   leerEstadoCuenta.mockResolvedValue({saldo:{estado:'disponible',disponible:200000,total:200000,consultadoEn:'2026-11-01T12:00:00Z'},estado:'correcto',ultimaCorrecta:'2026-11-01T12:00:00Z',errorCodigo:null});
   tablas.tenants={data:{comision_debito_pct:0,comision_credito_pct:0},error:null};
   tablas.operativos={data:[{...costos,id:'a',nombre:'Operativo Norte',fecha:'2026-11-01'},{...costos,id:'b',nombre:'Operativo Sur',fecha:'2026-11-02'}],error:null};
