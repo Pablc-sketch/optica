@@ -133,7 +133,7 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
   const fuenteBanco = cuenta.estado === "disponible" ? "Mercado Pago en vivo"
     : bancoManual ? `Confirmado · ${hora(bancoManual.confirmado_en)}`
     : cuenta.estado === "reporte" ? `Último reporte · ${hora(cuenta.hasta)}` : "Según movimientos registrados";
-  const ivaPorReservar = Math.max(caja.ivaPendienteCaja, sii?.saldo ?? 0);
+  const ivaPorReservar = datos.ivaMensualPendiente;
   const pagable = disponibleDelReparto(datos, saldos);
   const disponibleHoy = pagable && PERSONAS_SUELDO.reduce((total, persona) => total + pagable[persona], 0);
   const registro = !chequeo.independiente && !datos.retirosSinAsignar && version !== null && !saldos.deudaPersonal
@@ -181,7 +181,7 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <Indicador titulo="Cuenta óptica" valor={saldo} tono="verde" detalle={fuenteBanco} />
         <Indicador titulo="Efectivo" valor={efectivo} detalle={efectivoVerificado ? "Contado hoy" : "Estimado · falta contar"} />
-        <Indicador titulo="Total disponible" valor={total} tono="azul" detalle={saldoConfirmado !== null && efectivoVerificado ? "Cuenta + efectivo contado" : "Referencia · verificar saldos"} />
+        <Indicador titulo="Cuenta + efectivo" valor={total} tono="azul" detalle={saldoConfirmado !== null && efectivoVerificado ? "Saldos confirmados" : "Referencia · verificar saldos"} />
         <Indicador titulo="Por cobrar" valor={n.porCobrar} tono="ambar" detalle={chequeo.nombre} />
       </dl>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -243,6 +243,7 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
         <Desplegable tono="ambar" titulo={<span className="text-amber-950">Reintegros pendientes <b className="block text-xl tabular-nums">{clp(caja.porReembolsar)}</b></span>}>
           {caja.adelantos.length ? <GastosPersonales gastos={caja.adelantos.map(({ gasto, saldoReal }) => ({ ...gasto, pendiente: saldoReal }))}
             hoy={hoy} cajaChequeoId={chequeo.independiente ? undefined : chequeo.id} /> : <p className="text-sm">Sin reintegros pendientes.</p>}
+          <Link href="/gastos?personal=1#adelantos-personales" className="mt-2 inline-block text-sm font-semibold underline">Ver historial de reintegros</Link>
         </Desplegable>
       </div>
     </section>
@@ -295,13 +296,15 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
             ["Reintegros por pagar", -caja.porReembolsar],
             ["Comisión de ventas por pagar", -caja.comisionPendiente],
             ["IVA pendiente del chequeo", -caja.ivaPendienteCaja],
-            ["Caja cobrada después de compromisos", caja.saldoTrasPagos],
+            ["Saldos a favor de clientes", -caja.saldosAFavor],
+            ["Stock que queda fuera del cálculo de sueldos", caja.compraStock],
+            ["Base del reparto con lo cobrado", caja.saldoTrasPagos],
             ["Ventas pendientes de cobro", n.porCobrar],
           ].filter(([, valor]) => valor !== 0).map(([etiqueta, valor]) => (
             <div key={etiqueta} className="flex justify-between gap-2"><dt>{etiqueta}</dt><dd className="tabular-nums">{clp(Number(valor))}</dd></div>
           ))}
         </dl>
-        {sii && <p className="mt-2 text-xs text-tinta-suave">Para el disponible de hoy se reservan {clp(ivaPorReservar)} en impuestos.</p>}
+        {ivaPorReservar !== null && <p className="mt-2 text-xs text-tinta-suave">Para el disponible de hoy se reservan {clp(ivaPorReservar)} en impuestos.</p>}
       </Desplegable>
       {!chequeo.independiente && <Desplegable titulo="Editar porcentajes">
         <CajaFormulario guardar={guardarRepartoChequeo} texto="Guardar reparto">

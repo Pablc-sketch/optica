@@ -3,7 +3,7 @@
 // del código de la app, y la pantalla debe dar exactamente lo mismo.
 import { describe, expect, it } from "vitest";
 import { resumirChequeo, type SedeChequeo, type VentaChequeo } from "@/lib/chequeos";
-import { coberturaEquipos, esGastoEquipos, gastoDeResultado, resumirCajaChequeo, type GastoChequeo } from "@/lib/caja-chequeo";
+import { coberturaEquipos, coberturaEquiposPorSede, esGastoEquipos, gastoDeResultado, resumirCajaChequeo, type GastoChequeo } from "@/lib/caja-chequeo";
 import { impuestoDeMes, ivaDelChequeo } from "@/lib/impuestos";
 import { cuentasDelChequeo } from "@/lib/resumen-chequeo";
 
@@ -66,6 +66,35 @@ describe("réplica del Chequeo 1", () => {
     expect(c.sueldos.total).toBe(c.resultado);
     // Hoy solo se puede pagar la comisión: primero se devuelven los $340.000 de Pablo.
     expect(c.hoyPagable).toBeNull();
+  });
+
+  it("resta una compra de stock de la caja y del líquido sin volver a cargarla a la utilidad", () => {
+    const antes = pantalla(gastosReales);
+    const despues = pantalla([...gastosReales, gasto("stock", "Compra adicional de marcos", 80_000, "digital", "compra_inventario")]);
+    expect(despues.resultado).toBe(antes.resultado);
+    expect(despues.compraStock).toBe(antes.compraStock + 80_000);
+    expect(despues.gastos.porPagar).toBe(antes.gastos.porPagar);
+    expect(despues.cajaRegistrada).toBe(antes.cajaRegistrada - 80_000);
+    expect(despues.liquidoRegistrado).toBe(antes.liquidoRegistrado - 80_000);
+  });
+
+  it("mantiene el reintegro pendiente en los compromisos y lo descuenta de caja solo al pagarlo", () => {
+    const resumen = resumirChequeo(sedes.map(s => ({ ...s, costo_equipos: 0 })), [],
+      [{ ...ventas[0], total: 500_000, pagos_abonos: [{ monto: 500_000, medio_pago: "efectivo" }], venta_items: [] }],
+      0, 0, 0, 0, 0, 0);
+    const adelanto = gasto("p", "Adelanto personal", 300_000, "personal");
+    const calcular = (monto: number) => resumirCajaChequeo(resumen, "c1", [adelanto], [],
+      monto ? [{ gasto_id: adelanto.id, monto }] : [], [], new Set(), reglas);
+    expect(calcular(0)).toMatchObject({ cajaRegistrada: 500_000, porReembolsar: 300_000, liquidoRegistrado: 200_000 });
+    expect(calcular(100_000)).toMatchObject({ cajaRegistrada: 400_000, porReembolsar: 200_000, liquidoRegistrado: 200_000 });
+    expect(calcular(300_000)).toMatchObject({ cajaRegistrada: 200_000, porReembolsar: 0, liquidoRegistrado: 200_000 });
+  });
+
+  it("distribuye el pago registrado de equipos entre las sedes en orden de fecha", () => {
+    const pago = gasto("eq", "Arriendo equipos", 60_000, "digital", "arriendo");
+    const cobertura = coberturaEquiposPorSede([...sedes].reverse(), [pago], []);
+    expect([...cobertura.porSede]).toEqual([["s0", 52_000], ["s1", 8_000], ["s2", 0], ["s3", 0], ["s4", 0]]);
+    expect(cobertura.porGasto.get(pago.id)).toBe(60_000);
   });
 
   it("pagar los equipos con un gasto del chequeo no los cuenta dos veces", () => {

@@ -66,7 +66,7 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
       <div className="rounded-2xl border border-tinta/15 bg-white p-4 shadow-sm">
         <dt className="text-sm font-semibold">Total vendido</dt>
         <dd className="text-2xl font-bold tabular-nums">{clp(c.vendido)}</dd>
-        <dd className="text-xs text-tinta-suave">Cobrado + por cobrar</dd>
+        <dd className="text-xs text-tinta-suave">Importe de las ventas vigentes</dd>
       </div>
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950 shadow-sm">
         <dt className="text-sm font-semibold">Por cobrar</dt>
@@ -84,6 +84,11 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
       detalle="Lo que pagaron en este chequeo. No es la plata que hay hoy: abre para ver el cuadre.">
       <Fila titulo="Con tarjeta o transferencia" valor={c.cobradoDigital} nota="La tarjeta llega a Mercado Pago; la transferencia, a la cuenta donde la recibes" />
       <Fila titulo="En efectivo" valor={c.cobradoEfectivo} nota="Lo cobrado en efectivo en este chequeo" />
+      <Fila titulo="Caja registrada del chequeo" valor={c.cajaRegistrada}
+        nota="Cobros menos salidas registradas, retiros y comisiones de tarjeta." />
+      <Fila titulo="Líquido del chequeo antes de sueldos" valor={c.liquidoRegistrado}
+        nota="Después de reservar costos, reintegros, IVA y saldos a favor." />
+      {datos.caja.saldosAFavor > 0 && <Fila titulo="Saldos a favor de pacientes" valor={datos.caja.saldosAFavor} />}
       <div className="py-2 text-xs font-semibold uppercase tracking-wide">Hoy en la óptica (toda la plata, no solo de este chequeo)</div>
       {c.cuentaDisponible !== null
         ? <Fila titulo="Cuenta Mercado Pago" valor={c.cuentaDisponible} nota={notaCuenta} />
@@ -91,10 +96,11 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
       {c.cuentaSegunLentia !== null && <Fila titulo="Según lo registrado en Lentia" valor={c.cuentaSegunLentia}
         nota="Cobros con tarjeta y transferencia − comisiones − gastos y retiros pagados desde la cuenta" />}
       {c.diferenciaCuenta !== null && c.diferenciaCuenta !== 0 && <div className="py-2">
-        <Fila titulo={c.diferenciaCuenta < 0 ? "Falta en la cuenta" : "Sobra en la cuenta"} valor={Math.abs(c.diferenciaCuenta)}
-          nota={c.diferenciaCuenta < 0
-            ? `Salió plata que no está registrada: una compra, un retiro o una transferencia a otra cuenta. Regístrala en Gastos.${c.cuadreIncluyePorLiberar ? "" : " Parte puede ser venta con tarjeta que Mercado Pago aún no libera."}`
-            : "Entró plata que no está registrada como cobro o depósito."} fuerte />
+        <Fila titulo={c.diferenciaCuenta < 0 ? "Mercado Pago muestra menos que Lentia" : "Mercado Pago muestra más que Lentia"}
+          valor={Math.abs(c.diferenciaCuenta)}
+          nota={c.cuadreIncluyePorLiberar
+            ? "Compara los cobros, gastos y transferencias con el detalle de la cuenta."
+            : "Compara los movimientos y la hora del último saldo de Mercado Pago. Puede haber cobros pendientes de liberar."} fuerte />
       </div>}
       {c.cuentaPorLiberar > 0 && <Fila titulo="Mercado Pago aún no libera" valor={c.cuentaPorLiberar}
         nota="Ventas con tarjeta que todavía no llegan al saldo disponible" />}
@@ -103,7 +109,7 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
     </Recuadro>
 
     <Recuadro tono="rojo" titulo="Costos del chequeo" valor={c.gastos.total}
-      detalle={`Ya pagado ${clp(c.gastos.pagado)} · Falta pagar ${clp(c.gastos.porPagar)} · IVA a guardar ${clp(c.gastos.ivaGuardar)}`}>
+      detalle={`Salidas registradas ${clp(datos.caja.salidas)} · Falta pagar ${clp(c.gastos.porPagar)} · IVA a guardar ${clp(c.gastos.ivaGuardar)}`}>
       {c.gastos.filas.map(f => <Fila key={f.clave} titulo={f.titulo} valor={f.monto} nota={f.nota} />)}
       <Fila titulo="Total gastos" valor={c.gastos.total} fuerte />
       {c.compraStock > 0 && <p className="py-2 text-xs">
