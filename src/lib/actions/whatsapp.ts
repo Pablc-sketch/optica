@@ -4,7 +4,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { requerirPerfil, SinPermiso, type Rol } from "@/lib/autorizacion";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { datosDelNumero, whatsappConfigurado } from "@/lib/whatsapp-cloud";
+import { datosDelNumero, enviarTexto, puedeResponder, whatsappConfigurado } from "@/lib/whatsapp-cloud";
+import { guardarMensajes } from "@/lib/whatsapp-guardar";
 import { analizarChat } from "@/lib/asistente/analizar-chat";
 import { necesitaAnalisis, normalizarTelefonoChile, notaAprendida, type MensajeParaIA, type OperativoParaChat, type Sugerencia } from "@/lib/whatsapp-bandeja";
 import { hoyEnChile } from "@/lib/fechas";
@@ -268,5 +269,36 @@ export async function guardarSectores(datos: FormData): Promise<ResultadoAgenda>
     if (r.error) return { error: "No se pudo guardar." };
     revalidatePath(`/operativos/${id}`);
     return { mensaje: "Guardado" };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Responder desde la bandeja
+// ---------------------------------------------------------------------------
+// El número de la óptica vive en la Cloud API: se responde desde Lentia.
+// Meta solo deja texto libre dentro de 24 h desde el último mensaje de la
+// persona. La respuesta queda guardada en el mismo chat.
+export async function responderWhatsapp(datos: FormData): Promise<ResultadoAgenda> {
+  return conPerfil(["admin"], async ({ supabase, tenantId }) => {
+    const telefono = String(datos.get("telefono") ?? "");
+    const texto = String(datos.get("texto") ?? "").trim();
+    if (!TELEFONO.test(telefono)) return { error: "Chat no válido." };
+    if (!texto) return { error: "Escribe un mensaje." };
+    if (texto.length > 4000) return { error: "El mensaje es muy largo." };
+    const [numeroRes, chatRes] = await Promise.all([
+      supabase.from("whatsapp_numeros").select("phone_number_id, activo").maybeSingle(),
+      supabase.from("whatsapp_chats").select("ultimo_entrante_en").eq("tenant_id", tenantId).eq("telefono", telefono).maybeSingle(),
+    ]);
+    const numero = numeroRes.data;
+    if (!numero?.activo) return { error: "WhatsApp no está conectado o está en pausa." };
+    if (!chatRes.data) return { error: "No existe ese chat." };
+    if (!puedeResponder(chatRes.data.ultimo_entrante_en)) {
+      return { error: "Pasaron más de 24 horas desde su último mensaje: Meta solo permite enviarle una plantilla (por ejemplo, la de cobranza)." };
+    }
+    const r = await enviarTexto(numero.phone_number_id, telefono, texto);
+    if (!r.ok) return { error: `No se envió: ${r.error}` };
+    await guardarMensajes([{ phoneNumberId: numero.phone_number_id, telefono, nombrePerfil: null, wamid: r.wamid, direccion: "saliente", texto, enviadoEn: new Date().toISOString() }]);
+    revalidatePath("/whatsapp");
+    return { mensaje: "Enviado" };
   });
 }
