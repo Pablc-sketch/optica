@@ -82,6 +82,37 @@ export async function enviarPlantilla(
   return { ok: false, error: String(e.error_user_msg ?? e.message ?? `Error ${r.status}`).slice(0, 500) };
 }
 
+// Respuesta de texto libre. Meta solo la permite dentro de las 24 horas
+// siguientes al último mensaje de la persona; fuera de eso, solo plantillas.
+export async function enviarTexto(
+  phoneNumberId: string,
+  para: string,
+  texto: string,
+): Promise<{ ok: true; wamid: string } | { ok: false; error: string }> {
+  const token = process.env.WHATSAPP_ACCESS_TOKEN;
+  if (!token) return { ok: false, error: "Falta WHATSAPP_ACCESS_TOKEN en el servidor." };
+  if (!/^[0-9]{5,30}$/.test(phoneNumberId) || !/^[0-9]{8,15}$/.test(para)) return { ok: false, error: "Número inválido." };
+  const cuerpo = texto.trim().slice(0, 4000);
+  if (!cuerpo) return { ok: false, error: "Escribe un mensaje." };
+  const r = await fetch(`https://graph.facebook.com/${VERSION}/${phoneNumberId}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "text", text: { body: cuerpo, preview_url: false } }),
+    signal: AbortSignal.timeout(20000),
+  }).catch(() => null);
+  if (!r) return { ok: false, error: "Sin respuesta de Meta." };
+  const d = obj(await r.json().catch(() => null));
+  const wamid = obj(lista(d.messages)[0]).id;
+  if (r.ok && typeof wamid === "string") return { ok: true, wamid: wamid.slice(0, 200) };
+  const e = obj(d.error);
+  return { ok: false, error: String(e.error_user_msg ?? e.message ?? `Error ${r.status}`).slice(0, 500) };
+}
+
+export const VENTANA_RESPUESTA_MS = 24 * 3600 * 1000;
+export function puedeResponder(ultimoEntrante: string | null, ahora = Date.now()): boolean {
+  return Boolean(ultimoEntrante) && ahora - Date.parse(ultimoEntrante as string) < VENTANA_RESPUESTA_MS;
+}
+
 // Estados que Meta avisa después de enviar: entregado, leído o fallido.
 export type EstadoEnvio = { wamid: string; estado: "entregado" | "leido" | "fallido"; error: string | null };
 export function estadosDelAviso(aviso: unknown): EstadoEnvio[] {

@@ -124,3 +124,26 @@ describe("textoDelEnvio", () => {
     expect(texto).not.toMatch(/\{\{/);
   });
 });
+
+describe("responder desde la bandeja", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it("puedeResponder: solo dentro de 24 h desde el último mensaje de la persona", async () => {
+    const { puedeResponder } = await import("@/lib/whatsapp-cloud");
+    const ahora = Date.parse("2026-12-08T12:00:00Z");
+    expect(puedeResponder("2026-12-07T13:00:00Z", ahora)).toBe(true);
+    expect(puedeResponder("2026-12-07T11:59:00Z", ahora)).toBe(false);
+    expect(puedeResponder(null, ahora)).toBe(false);
+  });
+
+  it("enviarTexto manda texto libre y no envía vacío", async () => {
+    const { enviarTexto } = await import("@/lib/whatsapp-cloud");
+    vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "token-ficticio");
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ messages: [{ id: "wamid.T" }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await enviarTexto("123456789", "56911112222", "  Hola, sí abrimos mañana  ")).toEqual({ ok: true, wamid: "wamid.T" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ type: "text", text: { body: "Hola, sí abrimos mañana" } });
+    expect((await enviarTexto("123456789", "56911112222", "   ")).ok).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

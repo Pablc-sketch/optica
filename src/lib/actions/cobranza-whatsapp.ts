@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarPlantilla } from "@/lib/whatsapp-cloud";
 import { armarCobranza, IDIOMA_PLANTILLAS, textoDelEnvio, type EnvioCobro, type Omitida, type VentaCobro } from "@/lib/cobranza-whatsapp";
 import { leerTodas } from "@/lib/leer-todas";
+import { guardarMensajes } from "@/lib/whatsapp-guardar";
 import type { ResultadoAgenda } from "@/lib/actions/agenda-terreno";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -134,6 +135,9 @@ export async function enviarCobranzaWhatsapp(datos: FormData): Promise<Resultado
       const nombre = p.nombres.get(e.ventaId) ?? e.telefono;
       if (r.ok) {
         enviados++;
+        // El cobro queda en el mismo chat de la bandeja, junto a lo que la
+        // persona escriba después.
+        await guardarMensajes([{ phoneNumberId: p.phoneNumberId, telefono: e.telefono, nombrePerfil: p.nombres.get(e.ventaId) || null, wamid: r.wamid, direccion: "saliente", texto: textoDelEnvio(e), enviadoEn: new Date().toISOString() }]);
         if (ins.error) errores.push(`${nombre}: enviado, pero no quedó registrado`);
       } else {
         errores.push(`${nombre}: ${r.error}`);

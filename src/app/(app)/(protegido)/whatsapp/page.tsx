@@ -3,14 +3,16 @@ import CabeceraPagina from "@/components/cabecera-pagina";
 import FormularioAgenda from "@/components/formulario-agenda";
 import AnalizarChats from "./analizar";
 import { exigirRolPagina } from "@/lib/autorizacion";
-import { confirmarPreinscrito, descartarChat, inscribirDesdeChat } from "@/lib/actions/whatsapp";
+import { confirmarPreinscrito, descartarChat, inscribirDesdeChat, responderWhatsapp } from "@/lib/actions/whatsapp";
+import { puedeResponder } from "@/lib/whatsapp-cloud";
 import { necesitaAnalisis, type Sugerencia } from "@/lib/whatsapp-bandeja";
 import { fechaLegible, hoyEnChile } from "@/lib/fechas";
 
-// Bandeja de WhatsApp. Lentia no responde: la óptica sigue contestando
-// desde su teléfono. Acá la IA lee cada chat, dice de qué sector es la
-// persona y a qué operativo corresponde, y el administrador inscribe con
-// un clic (nombre, teléfono y edad).
+// Bandeja de WhatsApp. El número de la óptica está en la Cloud API, así que
+// se conversa desde acá: «Conversaciones» muestra todos los chats y permite
+// responder (Meta deja texto libre hasta 24 h después del último mensaje de
+// la persona). Los cobros enviados desde Cobros quedan en el mismo chat.
+// En «Pendientes» la IA propone a qué operativo inscribir a cada persona.
 
 type Chat = {
   telefono: string;
@@ -30,14 +32,18 @@ const hora = (iso: string) =>
 export default async function Bandeja({ searchParams }: { searchParams: Promise<{ ver?: string }> }) {
   const { supabase, tenantId } = await exigirRolPagina(["admin"]);
   const { ver } = await searchParams;
-  const vista = ver === "inscritos" || ver === "descartados" || ver === "por_confirmar" ? ver : "pendientes";
+  const vista = ver === "inscritos" || ver === "descartados" || ver === "por_confirmar" || ver === "pendientes" ? ver : "chats";
   if (vista === "por_confirmar") return <PorConfirmar />;
   const estado = vista === "inscritos" ? "inscrito" : vista === "descartados" ? "descartado" : "pendiente";
   const hoy = hoyEnChile();
   const [numeroRes, chatsRes, opsRes] = await Promise.all([
     supabase.from("whatsapp_numeros").select("telefono_visible, activo").maybeSingle(),
-    supabase.from("whatsapp_chats").select("telefono, nombre_perfil, ultimo_mensaje_en, ultimo_entrante_en, analizado_en, estado, sugerencia")
-      .eq("tenant_id", tenantId).eq("estado", estado).order("ultimo_mensaje_en", { ascending: false }).limit(50),
+    (vista === "chats"
+      ? supabase.from("whatsapp_chats").select("telefono, nombre_perfil, ultimo_mensaje_en, ultimo_entrante_en, analizado_en, estado, sugerencia")
+          .eq("tenant_id", tenantId)
+      : supabase.from("whatsapp_chats").select("telefono, nombre_perfil, ultimo_mensaje_en, ultimo_entrante_en, analizado_en, estado, sugerencia")
+          .eq("tenant_id", tenantId).eq("estado", estado)
+    ).order("ultimo_mensaje_en", { ascending: false }).limit(50),
     supabase.from("operativos").select("id, nombre, fecha, comuna").eq("tenant_id", tenantId).eq("estado", "planificado")
       .or(`fecha.gte.${hoy},fecha_fin.gte.${hoy}`).order("fecha").limit(40),
   ]);
@@ -48,9 +54,10 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
   const operativos = (opsRes.data ?? []) as Operativo[];
   const mensajesRes = chats.length
     ? await supabase.from("whatsapp_mensajes").select("telefono, direccion, texto, enviado_en").eq("tenant_id", tenantId)
-        .in("telefono", chats.map((c) => c.telefono)).order("enviado_en", { ascending: false }).limit(chats.length * 8)
+        .in("telefono", chats.map((c) => c.telefono)).order("enviado_en", { ascending: false }).limit(chats.length * (vista === "chats" ? 15 : 8))
     : { data: [] as Mensaje[] };
   const mensajes = (mensajesRes.data ?? []) as Mensaje[];
+  const porMostrar = vista === "chats" ? 12 : 6;
   const porAnalizar = vista === "pendientes" ? chats.filter(necesitaAnalisis).length : 0;
   const numero = numeroRes.data;
 
@@ -63,7 +70,7 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
         </p>
       ) : (
         <p className="text-sm text-tinta-suave">
-          {numero.telefono_visible} · Lentia solo lee: respondes tú desde tu WhatsApp. La IA propone el operativo y tú confirmas.
+          {numero.telefono_visible} · Responde desde cada chat (hasta 24 h después del último mensaje de la persona). La IA propone el operativo y tú confirmas.
           {!numero.activo && <b className="text-amber-900"> En pausa.</b>}
         </p>
       )}
@@ -75,7 +82,7 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
 
       {chats.map((c) => {
         const s = c.sugerencia;
-        const ultimos = mensajes.filter((m) => m.telefono === c.telefono).slice(0, 6).reverse();
+        const ultimos = mensajes.filter((m) => m.telefono === c.telefono).slice(0, porMostrar).reverse();
         const sugerido = s?.operativo_id ? operativos.find((o) => o.id === s.operativo_id) : undefined;
         return (
           <article key={c.telefono} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
@@ -89,11 +96,23 @@ export default async function Bandeja({ searchParams }: { searchParams: Promise<
 
             <div className="space-y-1 text-sm">
               {ultimos.map((m, i) => (
-                <p key={i} className={m.direccion === "entrante" ? "mr-10 rounded-xl bg-crema-claro px-3 py-1.5" : "ml-10 rounded-xl bg-emerald-50 px-3 py-1.5 text-right"}>
+                <p key={i} className={m.direccion === "entrante" ? "mr-10 whitespace-pre-line rounded-xl bg-crema-claro px-3 py-1.5" : "ml-10 whitespace-pre-line rounded-xl bg-emerald-50 px-3 py-1.5 text-right"}>
                   {m.texto || "…"}
+                  <span className="block text-[10px] text-tinta-suave">{hora(m.enviado_en)}</span>
                 </p>
               ))}
             </div>
+
+            {numero?.activo && (puedeResponder(c.ultimo_entrante_en) ? (
+              <FormularioAgenda accion={responderWhatsapp} etiqueta="Enviar" limpiar>
+                <input type="hidden" name="telefono" value={c.telefono} />
+                <label className="block text-sm"><span className="sr-only">Respuesta</span>
+                  <textarea name="texto" required maxLength={4000} rows={2} placeholder="Escribe tu respuesta…" className="w-full rounded-xl border px-3 py-2" />
+                </label>
+              </FormularioAgenda>
+            ) : (
+              <p className="text-xs text-tinta-suave">Pasaron más de 24 h desde su último mensaje: Meta solo deja enviarle plantillas (como el cobro). Si te escribe, podrás responder.</p>
+            ))}
 
             {vista === "pendientes" && (
               <>
@@ -148,12 +167,12 @@ function filasPersonas(s: Sugerencia | null, perfil: string | null): { nombre: s
   return [...vistas, { nombre: "", edad: null }, { nombre: "", edad: null }].slice(0, 8);
 }
 
-const PESTANAS = [["por_confirmar", "Por confirmar"], ["pendientes", "Pendientes"], ["inscritos", "Inscritos"], ["descartados", "Descartados"]] as const;
+const PESTANAS = [["chats", "Conversaciones"], ["por_confirmar", "Por confirmar"], ["pendientes", "Pendientes"], ["inscritos", "Inscritos"], ["descartados", "Descartados"]] as const;
 function Pestanas({ vista }: { vista: string }) {
   return (
     <nav className="flex flex-wrap gap-2 text-sm">
       {PESTANAS.map(([v, t]) => (
-        <Link key={v} href={v === "pendientes" ? "/whatsapp" : `/whatsapp?ver=${v}`}
+        <Link key={v} href={v === "chats" ? "/whatsapp" : `/whatsapp?ver=${v}`}
           className={`rounded-full px-3 py-1.5 font-semibold ${vista === v ? "bg-brand text-white" : "border bg-white"}`}>{t}</Link>
       ))}
     </nav>
