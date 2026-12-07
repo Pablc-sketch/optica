@@ -1,6 +1,7 @@
 import { after } from "next/server";
-import { firmaValida, mensajesDelAviso, tokenVerificacionValido } from "@/lib/whatsapp-cloud";
+import { estadosDelAviso, firmaValida, mensajesDelAviso, tokenVerificacionValido } from "@/lib/whatsapp-cloud";
 import { guardarMensajes } from "@/lib/whatsapp-guardar";
+import { guardarEstadosEnvio } from "@/lib/cobranza-whatsapp-guardar";
 
 // Webhook de WhatsApp Cloud API. Meta avisa acá cada mensaje que entra al
 // WhatsApp Business de una óptica conectada y cada respuesta que la óptica
@@ -35,5 +36,8 @@ export async function POST(request: Request) {
   const mensajes = mensajesDelAviso(aviso);
   // Meta espera respuesta rápida; se guarda después de contestar.
   if (mensajes.length > 0) after(() => guardarMensajes(mensajes));
+  // Entregado / leído / fallido de los mensajes de cobranza que envió Lentia.
+  const estados = estadosDelAviso(aviso);
+  if (estados.length > 0) after(() => guardarEstadosEnvio(estados));
   return new Response("ok", { status: 200 });
 }

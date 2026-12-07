@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { clp } from "@/lib/clp";
 import TarjetaCobro, { type FilaCobro } from "./tarjeta-cobro";
 import RegistrarConsulta from "./registrar-consulta";
+import EnviarCobranza from "./enviar-cobranza";
 import { leerTodas } from "@/lib/leer-todas";
 import { esConsulta } from "@/lib/consulta";
 
@@ -18,10 +19,13 @@ export default async function Cobros({ searchParams }: { searchParams: Promise<{
   const vista: Vista = ver === "deben" || ver === "listos" || ver === "todos" ? ver : "pendientes";
   const supabase = await createClient();
 
-  const [operativosRes, tenantRes] = await Promise.all([
+  const [operativosRes, tenantRes, whatsappRes] = await Promise.all([
     supabase.from("operativos").select("id, nombre, fecha").order("fecha", { ascending: false }).limit(30),
     supabase.from("tenants").select("id, comision_debito_pct, comision_credito_pct").single(),
+    // Solo administración puede leer el número (RLS): si vuelve, puede enviar.
+    supabase.from("whatsapp_numeros").select("activo").maybeSingle(),
   ]);
+  const whatsappActivo = whatsappRes.data?.activo === true;
   const mercadoPago = mercadoPagoConfigurado(tenantRes.data?.id ?? "");
   const pctDebito = Number(tenantRes.data?.comision_debito_pct ?? 0);
   const pctCredito = Number(tenantRes.data?.comision_credito_pct ?? 0);
@@ -198,6 +202,9 @@ export default async function Cobros({ searchParams }: { searchParams: Promise<{
           </details>
 
           {elegido !== "todos" && <RegistrarConsulta mercadoPago={mercadoPago} operativoId={elegido === "sin" ? null : elegido} />}
+          {whatsappActivo && elegido !== "sin" && elegido !== "todos" && (
+            <EnviarCobranza operativoId={elegido} deudores={deudores} />
+          )}
           {elegido !== "sin" && elegido !== "todos" && (
             <Link
               href={`/operativos/${elegido}/cierre`}

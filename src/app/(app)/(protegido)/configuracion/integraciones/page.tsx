@@ -29,7 +29,7 @@ export default async function Integraciones() {
     </section>
     <section className="rounded-2xl bg-white p-5 shadow-sm">
       <h2 className="text-lg font-bold">WhatsApp Business</h2>
-      <p className="mt-1 text-sm text-tinta-suave">{numero ? `${numero.telefono_visible ?? 'Número conectado'} · ${numero.activo ? 'Lentia lee los chats y la IA propone a qué operativo inscribir' : 'en pausa'}` : 'Lentia lee los chats de tu WhatsApp Business (tú sigues respondiendo desde el teléfono) y la IA propone a qué operativo inscribir a cada persona. Lentia nunca envía mensajes.'}</p>
+      <p className="mt-1 text-sm text-tinta-suave">{numero ? `${numero.telefono_visible ?? 'Número conectado'} · ${numero.activo ? 'Lentia lee los chats y la IA propone a qué operativo inscribir' : 'en pausa'}` : 'Lentia lee los chats de tu WhatsApp Business (tú sigues respondiendo desde el teléfono) y la IA propone a qué operativo inscribir a cada persona. Lentia solo envía los avisos de cobranza que tú apruebas en Cobros.'}</p>
       {numero && <div className="mt-3 flex flex-wrap items-center gap-3"><Link href="/whatsapp" className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white">Abrir bandeja</Link><FormularioAgenda accion={pausarWhatsapp} etiqueta={numero.activo ? 'Pausar' : 'Reanudar'}>
         {!numero.activo && <input type="hidden" name="activo" value="on" />}
       </FormularioAgenda></div>}
