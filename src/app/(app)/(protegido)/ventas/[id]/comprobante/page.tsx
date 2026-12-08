@@ -63,7 +63,7 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   const saldo = venta.total - abonado;
   const { filas, boletaVenta, totales } = respaldosPago(venta.total, pagos, venta.boleta_folio);
   const listo = totales.sinRespaldo === 0;
-  const vouchersEnPapel = filas.filter(p => p.documento.papel);
+  const vouchersEnPapel = filas.filter(p => p.documento.papel && !requiereBoleta(p.medio_pago));
   const pagosConBoleta = filas.filter(p => requiereBoleta(p.medio_pago));
   const descuentoTotal = items.reduce((suma, item) => suma + (item.descuento ?? 0), 0);
 
@@ -146,7 +146,7 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
             </summary>
             <CompletarVoucher abonoId={p.id} />
           </details>)}
-          {pagosConBoleta.map(p => <details key={p.id} className="mt-3" open={p.documento.tipo === "faltaBoleta"}>
+          {pagosConBoleta.map(p => <details key={p.id} className="mt-3" open={Boolean(p.documento.papel)}>
             <summary className="cursor-pointer text-sm font-semibold">
               {fechaLegible(diaEnChile(p.fecha))} · {clp(p.monto)} · {p.documento.texto}
             </summary>
