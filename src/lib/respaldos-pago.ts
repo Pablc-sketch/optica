@@ -38,7 +38,7 @@ function documentoPago(pago: Pago, folioVenta?: string) {
   if (adjunto?.tipo === "boleta") return { tipo: "boleta" as const, texto: "Boleta adjunta", adjunto: true };
   if (folioVenta) return { tipo: "boleta" as const, texto: `Boleta N° ${folioVenta}` };
   if (esTarjeta) return { tipo: "voucher" as const, texto: "Voucher en papel (corchetear)", papel: true };
-  if (usaFolioPorAbono) return { tipo: "faltaBoleta" as const, texto: "Falta emitir/anotar la boleta" };
+  if (usaFolioPorAbono) return { tipo: "boleta" as const, texto: "Boleta o comprobante en papel (corchetear)", papel: true };
   return { tipo: "revisarMedio" as const, texto: "Revisa el medio de pago y su respaldo" };
 }
 
@@ -54,7 +54,6 @@ export function respaldosPago<T extends Pago>(total: number, pagos: readonly T[]
   const boleta = filas.filter(f => f.documento.tipo === "boleta").reduce((suma, f) => suma + f.monto, 0);
   const saldoPendiente = Math.max(0, total - pagado);
   const pasos = [];
-  if (filas.some(f => f.documento.tipo === "faltaBoleta")) pasos.push("Emite la boleta electrónica si falta y anota su folio.");
   if (filas.some(f => f.documento.tipo === "revisarMedio")) pasos.push("Revisa el medio de pago registrado y confirma su respaldo.");
   if (saldoPendiente > 0) pasos.push("Hay saldo pendiente. Indica cuánto se pagó y cuánto falta.");
   if (pagado > total) pasos.push("Los pagos superan el total. Revisa la conciliación antes de presentar los documentos.");

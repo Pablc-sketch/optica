@@ -25,8 +25,9 @@ describe("respaldos por pago", () => {
     const credito = { ...tarjeta, medio_pago: "credito" };
     expect(respaldosPago(50000, [transferencia, credito]).filas.map(p => p.documento.tipo)).toEqual(["boleta", "voucher"]);
     const sinBoleta = respaldosPago(50000, [{ ...transferencia, boleta_folio: null }, credito]);
-    expect(sinBoleta.filas[0].documento.texto).toBe("Falta emitir/anotar la boleta");
-    expect(sinBoleta.pasos).toContain("Emite la boleta electrónica si falta y anota su folio.");
+    expect(sinBoleta.filas[0].documento.texto).toBe("Boleta o comprobante en papel (corchetear)");
+    expect(sinBoleta.totales.sinRespaldo).toBe(0);
+    expect(sinBoleta.pasos).toEqual([]);
   });
 
   it("conserva una fila por pago de tarjeta", () => {
@@ -95,7 +96,7 @@ describe("respaldos por pago", () => {
       { ...efectivo, boleta_folio: null, documentos_paciente: [{ tipo: "receta" }] },
     ]);
     expect(filas.map(p => p.documento.texto)).toEqual([
-      "Boleta N° 1", "Voucher N° 123456789012", "Falta emitir/anotar la boleta",
+      "Boleta N° 1", "Voucher N° 123456789012", "Boleta o comprobante en papel (corchetear)",
     ]);
   });
 

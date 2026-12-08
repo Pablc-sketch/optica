@@ -97,11 +97,10 @@ describe("certificado fiel a la venta", () => {
     expect(documento).toContain("IMPRIMIR_PRUEBA");
     expect(documento).not.toContain("Voucher N°");
   });
-  it("el voucher no permite imprimir si falta la boleta del efectivo", async () => {
+  it("permite imprimir con la boleta del efectivo en papel", async () => {
     respuestas({ efectivo: true });
     const documento = await html();
-    expect(documento).not.toContain("IMPRIMIR_PRUEBA");
-    expect(documento).toContain("Agrega un respaldo a cada pago");
+    expect(documento).toContain("IMPRIMIR_PRUEBA");
   });
   it("indica el saldo y bloquea la impresión aunque los abonos tengan respaldo", async () => {
     respuestas({ saldo: 50 });

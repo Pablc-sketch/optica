@@ -33,7 +33,7 @@ describe("revisión de compra para reembolso", () => {
   it("pide el documento que corresponde al medio de pago", () => {
     expect(pendientesCompra({ ...compra, pagos: [...compra.pagos, { ...compra.pagos[0], id: "otro", monto: 0, numero_voucher: null }] })).toEqual([]);
     expect(pendientesCompra({ ...compra, pagos: [{ ...compra.pagos[0], numero_voucher: null }] })).toEqual([]);
-    expect(pendientesCompra({ ...compra, pagos: [{ ...compra.pagos[0], medio_pago: "efectivo", numero_voucher: null }] }).join(" ")).toContain("boleta electrónica");
+    expect(pendientesCompra({ ...compra, pagos: [{ ...compra.pagos[0], medio_pago: "efectivo", numero_voucher: null }] })).toEqual([]);
   });
   it("advierte precios cero sin repartir artificialmente el precio del conjunto", () => {
     const conMarco = { ...compra, items: [...compra.items, { descripcion: "Marco de prueba", cantidad: 1, precio_unitario: 0, descuento: 0 }] };

@@ -54,9 +54,11 @@ describe("revisión del reembolso", () => {
     expect(revision.bloqueo).toContain(diferencia);
   });
 
-  it("bloquea el efectivo sin boleta ni documento", () => {
-    expect(revisarReembolso({ ...compra, pagos: [efectivo] }).faltantes[0].documento.tipo).toBe("faltaBoleta");
-    expect(revisarReembolso({ ...compra, pagos: [efectivo] }).listo).toBe(false);
+  it("acepta efectivo sin boleta como comprobante en papel", () => {
+    const revision = revisarReembolso({ ...compra, pagos: [efectivo] });
+    expect(revision.faltantes).toEqual([]);
+    expect(revision.respaldos.filas[0].documento.texto).toBe("Boleta o comprobante en papel (corchetear)");
+    expect(revision.listo).toBe(true);
   });
 
   it("acepta efectivo con una boleta adjunta", () => {
@@ -78,8 +80,9 @@ describe("revisión del reembolso", () => {
   it("revisa por separado la tarjeta y el efectivo posterior", () => {
     const pagos = [{ ...tarjeta, monto: 4000 }, { ...efectivo, monto: 6000, boleta_folio: "1" }];
     expect(revisarReembolso({ ...compra, pagos }).listo).toBe(true);
-    expect(revisarReembolso({ ...compra, pagos: [pagos[0], { ...pagos[1], boleta_folio: null }] })
-      .faltantes.map(p => p.id)).toEqual(["efectivo"]);
+    const sinFolio = revisarReembolso({ ...compra, pagos: [pagos[0], { ...pagos[1], boleta_folio: null }] });
+    expect(sinFolio.listo).toBe(true);
+    expect(sinFolio.respaldos.filas[1].documento.texto).toBe("Boleta o comprobante en papel (corchetear)");
   });
 
   it("requiere la prestación del segundo par aunque el primero esté completo", () => {
