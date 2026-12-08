@@ -22,13 +22,12 @@ const PERMITIDOS: Record<string, string[]> = {
   bodega: ['/ot', '/ot/buscar', '/inventario', '/configuracion'],
 };
 export function menuParaRol(rol: string, _mercadoPago: boolean, superadmin = false): EnlaceMenu[] {
-  const nav = ENLACES.filter(n => (rol === 'admin' || PERMITIDOS[rol]?.includes(n.href))
-    && (n.href !== '/seguros' || rol !== 'admin'));
+  const nav = ENLACES.filter(n => rol === 'admin' || PERMITIDOS[rol]?.includes(n.href));
   if (!nav.some(n => n.movil) && nav.length) nav[0] = { ...nav[0], principal: true, movil: true };
   return superadmin ? [...nav, { href: '/superadmin', label: 'Ópticas' }] : nav;
 }
 export function enlaceActivo(nav: EnlaceMenu[], pathname: string) {
-  const ruta = nav.some(n => n.href === '/caja') && ['/gastos','/pagos','/reportes','/boleta','/seguros'].some(p => pathname === p || pathname.startsWith(p+'/')) ? '/caja' : pathname;
+  const ruta = nav.some(n => n.href === '/caja') && ['/gastos','/pagos','/reportes','/boleta'].some(p => pathname === p || pathname.startsWith(p+'/')) ? '/caja' : pathname;
   return nav.filter(n => n.href === '/' ? ruta === '/' : ruta === n.href || ruta.startsWith(n.href + '/'))
     .sort((a,b) => b.href.length - a.href.length)[0]?.href;
 }
