@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { enlaceDocumentoPaciente } from "@/lib/actions/documentos-paciente";
 import type { datosExpediente } from "@/lib/actions/expedientes";
 import { MAX_DOCUMENTO } from "@/lib/documentos-paciente";
@@ -43,6 +43,9 @@ export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
   const enCurso = useRef(false);
   const contenido = useRef<HTMLDivElement>(null);
   const { guardado } = datos;
+  const intento = useRef("");
+  const [revisado, setRevisado] = useState("");
+  const [adjuntosPendientes, setAdjuntosPendientes] = useState(false);
   const bloqueoEnvio = datos.desactualizado ? EXPEDIENTE_DESACTUALIZADO
     : bloqueo ?? (ocupado ? "Espera a que termine la generación."
       : !guardado ? "Genera el documento primero." : null);
@@ -66,7 +69,7 @@ export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
   async function generar() {
     await procesar("Preparando documentos…", async () => {
       const elementos = Array.from(contenido.current?.querySelectorAll<HTMLElement>("[data-pdf-page]") ?? []);
-      if (!elementos.length || elementos.some(e => e.dataset.pdfReady === "no")) {
+      if (!elementos.some(e => e.dataset.pdfPage === "comprobante") || (datos.fonasa && !elementos.some(e => e.dataset.pdfPage === "certificado")) || elementos.some(e => e.dataset.pdfReady === "no")) {
         throw new Error("Completa los datos pendientes del certificado o comprobante antes de generar.");
       }
       const [{ default: capturar }, { crearPdfExpediente }] = await Promise.all([
@@ -111,17 +114,18 @@ export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
       if (pdf.size > MAX_DOCUMENTO) throw new Error("El expediente supera 15 MB. Reduce el tamaño de los archivos adjuntos.");
       setEstado("Guardando el expediente…");
       await subirDocumentoPaciente(pdf, { pacienteId: datos.pacienteId, ventaId, tipo: "expediente", huella: datos.huella });
-      const url = URL.createObjectURL(pdf);
-      const enlace = document.createElement("a");
-      enlace.href = url;
-      enlace.download = NOMBRE;
-      document.body.append(enlace);
-      enlace.click();
-      enlace.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      setEstado("PDF guardado en la carpeta del paciente. Revisa tus descargas.");
+      setAdjuntosPendientes(false);
+      setRevisado("");
+      setEstado("PDF guardado. Ábrelo para revisar sus páginas antes del envío.");
     });
   }
+
+  const generarAutomaticamente = useEffectEvent(generar);
+  useEffect(() => {
+    if (bloqueo || (guardado && !datos.desactualizado) || intento.current === datos.huella) return;
+    intento.current = datos.huella;
+    void generarAutomaticamente();
+  }, [bloqueo, guardado, datos.desactualizado, datos.huella]);
 
   async function adjuntar(evento: ChangeEvent<HTMLInputElement>) {
     const input = evento.currentTarget;
@@ -134,6 +138,8 @@ export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
       }
       const nuevos: AdjuntoExpediente[] = [];
       for (const archivo of archivos) nuevos.push(await leerAdjunto(archivo.name, archivo));
+      setAdjuntosPendientes(true);
+      setRevisado("");
       setAdjuntos(prev => [...prev, ...nuevos]);
       setEstado("Archivos listos para generar el PDF.");
     });
@@ -142,7 +148,7 @@ export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
 
   return <>
     <section className="space-y-3 rounded-xl border bg-white p-4 print:hidden">
-      <h2 className="font-bold">2. Generar documento</h2>
+      <h2 className="font-bold">2. Revisar el PDF</h2>
       {guardado && <ArchivoPaciente documento={guardado} />}
       {datos.adjuntos.length > 0 && <details className="text-sm">
         <summary className="cursor-pointer">{datos.adjuntos.length} boletas o vouchers guardados se incluirán automáticamente</summary>
@@ -156,7 +162,7 @@ export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
       </label>
       {adjuntos.map((a, i) => <div key={i} className="flex items-center justify-between gap-2 rounded-lg bg-crema-claro p-2 text-sm">
         <span className="[overflow-wrap:anywhere]">{a.nombre} · {a.paginas} {a.paginas === 1 ? "página" : "páginas"}</span>
-        <button type="button" disabled={ocupado} className="underline" onClick={() => setAdjuntos(prev => prev.filter((_, n) => n !== i))}>Quitar</button>
+        <button type="button" disabled={ocupado} className="underline" onClick={() => { setAdjuntosPendientes(true); setRevisado(""); setAdjuntos(prev => prev.filter((_, n) => n !== i)); }}>Quitar</button>
       </div>)}
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       {estado && <p role="status" className="text-sm">{estado}</p>}
@@ -168,10 +174,15 @@ export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
     </section>
     <section className="space-y-3 rounded-xl border bg-white p-4 print:hidden">
       <h2 className="font-bold">3. Enviar por WhatsApp</h2>
-      {guardado && !bloqueoEnvio && datos.telefono ? <EnviarExpediente key={guardado.id} id={guardado.id}
+      {guardado && !bloqueoEnvio && !adjuntosPendientes && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={revisado === guardado.id} onChange={event => setRevisado(event.target.checked ? guardado.id : "")} />
+        Revisé este PDF y el destinatario {datos.telefono ? `+${datos.telefono}` : ""}.
+      </label>}
+      {!datos.api ? <p role="status" className="text-sm">Falta conectar el número de WhatsApp de la óptica y su plantilla de documentos para enviar desde Lentia.</p>
+        : guardado && revisado === guardado.id && !adjuntosPendientes && !bloqueoEnvio && datos.telefono ? <EnviarExpediente key={guardado.id} id={guardado.id}
         pacienteId={datos.pacienteId} nombre={datos.nombre} telefono={datos.telefono} api={datos.api} />
         : <>
-          <p className="text-sm">{bloqueoEnvio ?? <>Completa el <Link className="underline" href={`/pacientes/${datos.pacienteId}`}>teléfono del paciente</Link>.</>}</p>
+          <p className="text-sm">{bloqueoEnvio ?? (adjuntosPendientes ? "Regenera el PDF con los adjuntos elegidos." : datos.telefono ? "Revisa el PDF y confirma el destinatario." : <>Completa el <Link className="underline" href={`/pacientes/${datos.pacienteId}`}>teléfono del paciente</Link>.</>)}</p>
           <button type="button" disabled className="rounded-lg border px-3 py-2 text-sm font-semibold opacity-50">Enviar por WhatsApp</button>
         </>}
     </section>

@@ -30,7 +30,7 @@ export default function RevisionReembolso({ compra, expediente, revision, childr
   const [ocupado, iniciar] = useTransition();
   const router = useRouter();
   const cambios = fecha !== fechaGuardada || entidad !== entidadGuardada;
-  const respaldosVisibles = revision.respaldos.filas.filter(pago => pago.documento.papel || revision.faltantes.includes(pago));
+  const respaldosVisibles = revision.respaldos.filas.filter(pago => pago.documento.papel || revision.faltantes.some(falta => falta.id === pago.id));
   const bloqueo = revision.bloqueo ?? (cambios || ocupado ? "Guarda los cambios de fecha y destino." : null);
 
   return <div className="mx-auto flex max-w-2xl flex-col gap-4">
@@ -39,6 +39,7 @@ export default function RevisionReembolso({ compra, expediente, revision, childr
     <section className={tarjeta}>
       <h2 className="font-bold">1. Revisar</h2>
       <p className="text-sm font-medium">{compra.paciente?.nombre ?? "Sin paciente"} · {clp(compra.total)}</p>
+      {entidadGuardada === "fonasa" && !cambios && <Link href={`/ventas/${compra.id}/certificado-fonasa`} className="inline-block py-2 font-semibold underline">Revisar certificado de compra</Link>}
       <ul className="divide-y divide-tinta-suave/20 text-sm">
         {revision.comprobaciones.map(paso => <li key={paso.id} className="space-y-1 py-2">
           <p className="font-semibold">{paso.ok ? <><span className="text-green-800">✓</span> {paso.titulo}</> : paso.mensaje}</p>
