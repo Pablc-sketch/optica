@@ -256,6 +256,9 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
                   {p.documento.adjunto && <span className="block text-xs normal-case">{p.documento.texto}</span>}
                   {!boletaVenta && p.boleta_folio && <span className="block text-xs normal-case">Boleta N° {p.boleta_folio}</span>}
                   {!boletaVenta && !venta.ocultar_voucher && !p.documento.papel && p.numero_voucher && <span className="block text-xs normal-case">Operación / voucher: {p.numero_voucher}</span>}
+                  {!boletaVenta && p.documento.papel && (p.documento.tipo === "boleta" || !venta.ocultar_voucher) && <span className="block text-xs normal-case">
+                    {p.documento.tipo === "boleta" ? "Boleta N°" : "Voucher N°"} <span className="inline-block w-32 border-b border-neutral-500" aria-label="en blanco" />
+                  </span>}
                   {!boletaVenta && !venta.ocultar_voucher && respaldos.has(p.id) && <span className="block text-xs normal-case">Mercado Pago · voucher cotejado con este abono · {fechaLegible(diaEnChile(respaldos.get(p.id)!.fecha))}</span>}
                 </span>
                 <span>{clp(p.monto)}</span>
