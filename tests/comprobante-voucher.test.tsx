@@ -32,12 +32,12 @@ beforeEach(() => {
 });
 
 describe("respaldo del comprobante", () => {
-  it.each([true, false])("bloquea la impresión y el PDF si falta voucher sin folio, ocultar=%s", async ocultar => {
+  it.each([true, false])("permite imprimir con voucher en papel si falta el número, ocultar=%s", async ocultar => {
     respuestas({ ocultar, voucher: "" });
     const documento = await html();
-    expect(documento).not.toContain("IMPRIMIR_PRUEBA");
-    expect(documento).toContain("COMPLETAR_VOUCHER_PRUEBA");
-    expect(documento).toContain('data-pdf-ready="no"');
+    expect(documento).toContain("IMPRIMIR_PRUEBA");
+    expect(documento).toContain("Voucher en papel (corchetear)");
+    expect(documento).toContain('data-pdf-ready="si"');
   });
   it("oculta la referencia válida sin afectar la preparación del documento", async () => {
     respuestas({ ocultar: true });

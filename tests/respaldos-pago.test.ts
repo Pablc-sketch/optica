@@ -50,11 +50,15 @@ describe("respaldos por pago", () => {
     expect(pasos).toEqual([]);
   });
 
-  it("prioriza el voucher válido para la fila de tarjeta y lo pide si faltan ambos respaldos", () => {
+  it("prioriza el voucher numerado sobre la boleta de la venta", () => {
     expect(respaldosPago(30000, [tarjeta], "51").filas[0].documento.texto).toBe("Voucher N° 00092");
-    const sinVoucher = respaldosPago(30000, [{ ...tarjeta, numero_voucher: null }]);
-    expect(sinVoucher.filas[0].documento.texto).toBe("Falta el N° de voucher");
-    expect(sinVoucher.pasos).toEqual(["Copia el número de cada voucher desde el original."]);
+  });
+
+  it.each(["debito", "credito"])("usa el voucher en papel para %s sin número, adjunto ni boleta", medio_pago => {
+    const { filas, totales, pasos } = respaldosPago(30000, [{ ...tarjeta, medio_pago, numero_voucher: null }]);
+    expect(filas[0].documento).toEqual({ tipo: "voucher", texto: "Voucher en papel (corchetear)", papel: true });
+    expect(totales).toEqual({ voucher: 30000, boleta: 0, sinRespaldo: 0, saldoPendiente: 0 });
+    expect(pasos).toEqual([]);
   });
 
   it("distingue el saldo pendiente de un pago sin respaldo e ignora montos no positivos", () => {

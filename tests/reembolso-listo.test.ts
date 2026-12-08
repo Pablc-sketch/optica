@@ -68,6 +68,13 @@ describe("revisión del reembolso", () => {
     expect(revisarReembolso(compra).listo).toBe(true);
   });
 
+  it("deja listo el pago con tarjeta sin número de voucher ni boleta", () => {
+    const revision = revisarReembolso({ ...compra, pagos: [{ ...tarjeta, numero_voucher: null }] });
+    expect(revision.listo).toBe(true);
+    expect(revision.faltantes).toEqual([]);
+    expect(revision.respaldos.filas[0].documento.texto).toBe("Voucher en papel (corchetear)");
+  });
+
   it("revisa por separado la tarjeta y el efectivo posterior", () => {
     const pagos = [{ ...tarjeta, monto: 4000 }, { ...efectivo, monto: 6000, boleta_folio: "1" }];
     expect(revisarReembolso({ ...compra, pagos }).listo).toBe(true);

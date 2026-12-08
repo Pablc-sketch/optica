@@ -30,6 +30,7 @@ export default function RevisionReembolso({ compra, expediente, revision, childr
   const [ocupado, iniciar] = useTransition();
   const router = useRouter();
   const cambios = fecha !== fechaGuardada || entidad !== entidadGuardada;
+  const respaldosVisibles = revision.respaldos.filas.filter(pago => pago.documento.papel || revision.faltantes.includes(pago));
   const bloqueo = revision.bloqueo ?? (cambios || ocupado ? "Guarda los cambios de fecha y destino." : null);
 
   return <div className="mx-auto flex max-w-2xl flex-col gap-4">
@@ -41,12 +42,12 @@ export default function RevisionReembolso({ compra, expediente, revision, childr
       <ul className="divide-y divide-tinta-suave/20 text-sm">
         {revision.comprobaciones.map(paso => <li key={paso.id} className="space-y-1 py-2">
           <p className="font-semibold">{paso.ok ? <><span className="text-green-800">✓</span> {paso.titulo}</> : paso.mensaje}</p>
+          {paso.id === "respaldos" && respaldosVisibles.length > 0 && <ul className="space-y-1">
+            {respaldosVisibles.map(pago => <li key={pago.id}>
+              {fechaLegible(diaEnChile(pago.fecha))} · {clp(pago.monto)} · {pago.documento.texto}
+            </li>)}
+          </ul>}
           {!paso.ok && <>
-            {paso.id === "respaldos" && <ul className="space-y-1">
-              {revision.faltantes.map(pago => <li key={pago.id}>
-                {fechaLegible(diaEnChile(pago.fecha))} · {clp(pago.monto)} · {pago.documento.texto}
-              </li>)}
-            </ul>}
             <Link href={paso.href} className="inline-block py-1 underline">Corregir <span className="sr-only">{paso.titulo}</span></Link>
             {paso.id === "prestacion" && [...new Set(revision.sinPrestacion.map(item => item.ot_id).filter(Boolean))].map(id =>
               <Link key={id} href={`/ot/${id}#corregir-ot`} className="ml-3 inline-block py-1 underline">Abrir orden</Link>)}

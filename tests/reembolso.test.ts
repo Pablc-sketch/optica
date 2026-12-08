@@ -32,7 +32,7 @@ describe("revisión de compra para reembolso", () => {
   it("acepta datos coherentes sin prometer aprobación", () => expect(pendientesCompra(compra)).toEqual([]));
   it("pide el documento que corresponde al medio de pago", () => {
     expect(pendientesCompra({ ...compra, pagos: [...compra.pagos, { ...compra.pagos[0], id: "otro", monto: 0, numero_voucher: null }] })).toEqual([]);
-    expect(pendientesCompra({ ...compra, pagos: [{ ...compra.pagos[0], numero_voucher: null }] }).join(" ")).toContain("cada voucher");
+    expect(pendientesCompra({ ...compra, pagos: [{ ...compra.pagos[0], numero_voucher: null }] })).toEqual([]);
     expect(pendientesCompra({ ...compra, pagos: [{ ...compra.pagos[0], medio_pago: "efectivo", numero_voucher: null }] }).join(" ")).toContain("boleta electrónica");
   });
   it("advierte precios cero sin repartir artificialmente el precio del conjunto", () => {
@@ -42,7 +42,7 @@ describe("revisión de compra para reembolso", () => {
   });
   it("usa el folio de la venta para efectivo y tarjeta", () => {
     const sinVoucher = { ...compra, pagos: [{ ...compra.pagos[0], numero_voucher: null }] };
-    expect(pendientesCompra(sinVoucher).join(" ")).toContain("cada voucher");
+    expect(pendientesCompra(sinVoucher)).toEqual([]);
     expect(pendientesCompra({ ...sinVoucher, boleta_folio: "123", pagos: [{ ...sinVoucher.pagos[0], medio_pago: "efectivo" }] })).toEqual([]);
     expect(pendientesCompra({ ...sinVoucher, boleta_folio: "123" })).toEqual([]);
     const pendientes = pendientesCompra({ ...sinVoucher, boleta_folio: "123", total: 200 }).join(" ");
