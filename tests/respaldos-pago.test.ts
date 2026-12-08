@@ -109,4 +109,13 @@ describe("respaldos por pago", () => {
     expect(folioBoletaValido("1".repeat(20))).toBe(true);
     for (const valor of ["", "12-A", "1".repeat(21), 123]) expect(folioBoletaValido(valor)).toBe(false);
   });
+
+  it("usa el número de operación anotado en una transferencia sin boleta", () => {
+    const transferencia = { fecha: "2026-11-23", monto: 160000, medio_pago: "transferencia", numero_voucher: "191185114038", boleta_folio: null };
+    const { filas, totales, pasos } = respaldosPago(160000, [transferencia]);
+    expect(filas[0].documento.texto).toBe("Voucher N° 191185114038");
+    expect(totales.sinRespaldo).toBe(0);
+    expect(pasos).toEqual([]);
+    expect(respaldosPago(160000, [{ ...transferencia, boleta_folio: "7" }]).filas[0].documento.texto).toBe("Boleta N° 7");
+  });
 });
