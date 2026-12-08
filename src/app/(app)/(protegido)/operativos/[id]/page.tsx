@@ -173,7 +173,14 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
   for (const r of retirosRes.data ?? []) {
     retirosPorPersona.set(r.persona, (retirosPorPersona.get(r.persona) ?? 0) + r.monto);
   }
-  const pacientesConVenta = new Set(ventas.map((v) => v.paciente_id).filter(Boolean));
+  const ventasPorPaciente = new Map<string, typeof ventas>();
+  for (const venta of ventas) {
+    if (!venta.paciente_id) continue;
+    const compras = ventasPorPaciente.get(venta.paciente_id) ?? [];
+    compras.push(venta);
+    ventasPorPaciente.set(venta.paciente_id, compras);
+  }
+  const pacientesConVenta = new Set(ventasPorPaciente.keys());
 
   const totalVendido = ventas.reduce((s, v) => s + v.total, 0);
   // Conversión: de la gente que se atendió, cuánta compró. Se cuenta por
@@ -1054,6 +1061,7 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
                       );
                     })}
                   </ul>
+                  {puedeVender && <Link href={`/ventas/${v.id}/reembolso`} className="mt-2 inline-block rounded-lg border px-3 py-2 text-sm font-semibold text-brand-dark">Reembolso</Link>}
                   {descuentoVenta > 0 && (
                     <p className="mt-1 text-xs font-semibold text-sky-700">
                       Descuento total de esta venta: {clp(descuentoVenta)}
@@ -1087,6 +1095,11 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
                     <span className="min-w-32 flex-1 text-tinta-suave">Sin paciente</span>
                   )}
                   <span className="text-xs text-tinta-suave">{fechaLegible(r.fecha)}</span>
+                  {paciente && puedeVender && ventasPorPaciente.get(paciente.id)?.map(venta =>
+                    <Link key={venta.id} href={`/ventas/${venta.id}/reembolso`}
+                      className="rounded-lg border px-3 py-2 text-sm font-semibold text-brand-dark">
+                      Reembolso<span className="sr-only"> · {clp(venta.total)}</span>
+                    </Link>)}
                   {paciente && !compro && puedeVender && <Link href={rutaVentaReceta(r.id, id)} className="font-semibold text-brand-dark underline">Abrir en caja</Link>}
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-semibold ${

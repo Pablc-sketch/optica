@@ -6,6 +6,9 @@ describe("voucher por pago de tarjeta", () => {
     expect(validarVoucher(medio, 80000, " ").error).toBeDefined();
     expect(validarVoucher(medio, 80000, null).error).toBeDefined();
   });
+  it.each(["debito", "credito"])("acepta una operación de Mercado Pago de 12 dígitos en %s", medio => {
+    expect(validarVoucher(medio, 1000, "123456789012")).toEqual({ numero: "123456789012" });
+  });
   it("conserva ceros iniciales e identificadores largos", () => {
     expect(validarVoucher("debito", 80000, " 00012345678901234567890 ")).toEqual({ numero: "00012345678901234567890" });
   });

@@ -18,6 +18,7 @@ import { rangoParaPosicion } from "@/lib/cristales";
 import { normalizarVenta, ubicacionDeCupo, type ArmazonPedido, type CristalPedido, type ItemPedido } from "@/lib/venta-normalizar";
 import { verificarVoucherConProveedor } from '@/lib/verificar-voucher-proveedor';
 import { validarVoucher } from "@/lib/voucher";
+import { folioBoletaValido, requiereBoleta } from "@/lib/respaldos-pago";
 import { esFalloTemporal } from "@/lib/offline/errores";
 
 // Lo que manda el punto de venta, online u offline (es el mismo contrato:
@@ -320,7 +321,29 @@ export async function actualizarVoucherAbono(formData: FormData) {
   if (error) throw error;
 
   revalidatePath("/boleta");
-  revalidatePath(`/ventas/${pago.venta_id}/comprobante`);
+  revalidatePath(`/ventas/${pago.venta_id}`, "layout");
+}
+
+export async function actualizarBoletaAbono(formData: FormData) {
+  const { supabase, tenantId } = await requerirPerfil({ roles: ["admin", "ventas"], suscripcion: true });
+  const abonoId = String(formData.get("abono_id") ?? "");
+  const valor = formData.get("boleta_folio");
+  if (!UUID.test(abonoId) || typeof valor !== "string") throw new Error("Pago inválido.");
+  const folio = valor.trim();
+  if (folio && !folioBoletaValido(folio)) throw new Error("Usa hasta 20 dígitos.");
+
+  const { data: pago, error: lectura } = await supabase.from("pagos_abonos")
+    .select("medio_pago, venta_id, monto, ventas!inner(anulada)")
+    .eq("id", abonoId).eq("tenant_id", tenantId).eq("ventas.anulada", false).single();
+  if (lectura || !pago || pago.monto <= 0 || !requiereBoleta(pago.medio_pago)) {
+    throw new Error("El pago no admite un folio de boleta.");
+  }
+
+  const { data, error } = await supabase.from("pagos_abonos").update({ boleta_folio: folio || null })
+    .eq("id", abonoId).eq("tenant_id", tenantId).eq("medio_pago", pago.medio_pago)
+    .select("id").single();
+  if (error || !data) throw new Error("No se pudo guardar el folio.");
+  revalidatePath(`/ventas/${pago.venta_id}`, "layout");
 }
 
 // A diferencia de eliminarOT (que exige que no haya pagos), anular sí se

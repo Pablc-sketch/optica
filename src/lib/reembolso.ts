@@ -1,13 +1,25 @@
-import { validarVoucher, requiereVoucher } from "./voucher";
+import { respaldosPago, type AdjuntoPago } from "./respaldos-pago";
 
-export type PagoReembolso = { id: string; fecha: string; monto: number; medio_pago: string; numero_voucher: string | null };
-export type ItemReembolso = { descripcion: string; cantidad: number; precio_unitario: number; descuento: number };
+export type RespaldoReembolso = AdjuntoPago & { id?: string; abono_id?: string | null; nombre?: string };
+export type PagoReembolso = { id: string; venta_id?: string; fecha: string; monto: number; medio_pago: string; numero_voucher: string | null; boleta_folio?: string | null; documentos_paciente?: RespaldoReembolso[] | null };
+export type OrdenReembolso = {
+  tipo_lente: string | null; posicion: string | null;
+  tipo_lente_2: string | null; posicion_2: string | null; receta_id?: string | null;
+};
+export type ItemReembolso = {
+  descripcion: string; cantidad: number; precio_unitario: number; descuento: number;
+  cristal_slot?: number | null; ot_id?: string | null;
+  ordenes_trabajo?: OrdenReembolso | OrdenReembolso[] | null;
+};
 export type CompraReembolso = {
   id: string; fecha: string; total: number; anulada: boolean;
   boleta_folio?: string | null;
   fecha_documentos?: string | null;
   reembolso_entidad?: keyof typeof GUIAS_REEMBOLSO;
-  paciente: { nombre: string; rut: string | null } | null;
+  paciente_id?: string | null;
+  ocultar_voucher?: boolean;
+  paciente: { nombre: string; rut: string | null; telefono?: string | null; fecha_nacimiento?: string | null } | null;
+  documentos_paciente?: RespaldoReembolso[];
   optica: { nombre_comercial: string; razon_social: string | null; rut_empresa: string | null } | null;
   items: ItemReembolso[]; pagos: PagoReembolso[];
 };
@@ -41,10 +53,7 @@ export function pendientesCompra(compra: CompraReembolso): string[] {
   if (!compra.items.length || compra.items.some(i => !i.descripcion.trim() || i.cantidad <= 0 || i.precio_unitario < 0 || i.descuento < 0 || i.cantidad * i.precio_unitario < i.descuento)) pendientes.push("Revisa las descripciones, cantidades y precios de los artículos.");
   if (compra.items.reduce((s, i) => s + i.cantidad * i.precio_unitario - i.descuento, 0) !== compra.total) pendientes.push("El desglose no coincide con el total de la compra. Revisa la venta.");
   if (compra.items.some(i => i.precio_unitario === 0)) pendientes.push("Artículo con precio $0: confirma el precio real o de conjunto, sin inventar valores.");
-  const pagado = compra.pagos.reduce((s, p) => s + p.monto, 0);
-  if (pagado < compra.total) pendientes.push("Hay saldo pendiente: el comprobante debe mostrar lo pagado y el saldo, sin declarar un pago total.");
-  if (pagado > compra.total) pendientes.push("Los pagos superan el total. Revisa la conciliación antes de presentar los documentos.");
-  if (!compra.boleta_folio && compra.pagos.some(p => requiereVoucher(p.medio_pago, p.monto) && validarVoucher(p.medio_pago, p.monto, p.numero_voucher).error)) pendientes.push("Completa el número de cada voucher en el comprobante detallado, copiándolo del original.");
+  pendientes.push(...respaldosPago(compra.total, compra.pagos, compra.boleta_folio).pasos);
   return pendientes;
 }
 

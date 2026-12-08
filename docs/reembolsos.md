@@ -1,6 +1,6 @@
 # Preparación de reembolsos en Lentia
 
-Revisión: 27 de octubre de 2026.
+Revisión del flujo de documentos, diciembre de 2026.
 
 La pantalla muestra lo esencial y deja la guía extensa en «Requisitos y fuentes» y «¿El voucher sale con el RUT personal?», cerrados al entrar. Esas ayudas no se imprimen. El comprobante de compra conserva el detalle comercial y los pagos.
 
@@ -12,6 +12,14 @@ En Seguros, busca al paciente por nombre o RUT y abre **Preparar reembolso** en 
 2. Recupera los vouchers originales de cada abono. Completa sus números desde el comprobante detallado. Coteja por separado el RUT del comercio de cada original. Un número de operación registrado no demuestra que el emisor sea correcto.
 3. Reúne el documento tributario que corresponda al modelo de emisión, receta y antecedentes de la entidad. El certificado de compra complementa el detalle; no sustituye por sí solo la documentación tributaria ni acredita cobertura. No presupongas que una cuenta de Mercado Pago nueva rectifica cobros históricos.
 4. Revisa la respuesta escrita si hubo rechazo. Adjunta los antecedentes que subsanen cada observación. Conserva la revisión con su fecha y confirma los requisitos vigentes antes de presentar.
+
+## Pagos mixtos
+
+En **Pagos y documentos**, revisa cada abono por fecha, medio y monto. Para débito o crédito, el voucher del POS tiene validez como boleta electrónica. Para efectivo y transferencia, siempre se emite boleta electrónica. El SII permite declarar el modelo de emisión que siempre emite boleta, incluso para pagos electrónicos. [SII sobre boleta electrónica y voucher](https://www.sii.cl/destacados/boleta_electronica_voucher/index.html).
+
+Anota el voucher de cada pago con tarjeta y el folio de cada abono en efectivo o por transferencia. También puedes subir el original como boleta o voucher y vincularlo al abono. Cuando falta el número, Lentia usa el archivo vinculado. La boleta de la venta sirve como último respaldo y aparece una sola vez por el total de la venta. Coteja los montos y el RUT emisor con los originales.
+
+Antes de presentar, confirma con Fonasa qué fecha cuenta, el plazo y el monto aplicable.
 
 ## Por entidad
 
@@ -35,4 +43,18 @@ Si el sistema e-Boleta dice que no hay un emisor registrado, la [respuesta del S
 
 ## Alcance técnico y privacidad
 
-La nueva pantalla consulta solo la venta solicitada y la óptica de la sesión, con roles administrador/ventas, suscripción y RLS. No contiene pacientes reales en el código ni envía documentos a terceros. No cambia tablas ni pagos históricos. No emite DTE, presenta solicitudes ni modifica declaraciones tributarias. El PDF de revisión contiene datos personales: conservar y compartir por los canales autorizados de la óptica.
+La carpeta de cada paciente reúne recetas, compras, abonos y documentos. Administración y ventas pueden abrir los respaldos comerciales. El rol clínico puede subir y consultar recetas sin vínculo comercial. El administrador puede eliminar archivos. Los enlaces de consulta y descarga interna duran 10 minutos.
+
+En **Reembolso**, guarda la fecha y entidad antes de pulsar **Generar documento**. Lentia incorpora las boletas y vouchers guardados para la compra o sus abonos, además de los archivos adicionales que selecciones. Guarda el PDF de hasta 15 MB en la carpeta y lo descarga. **Regenerar documento** crea una nueva versión y conserva las anteriores. Antes de enviar, abre el PDF guardado y verifica el destinatario en la ficha.
+
+## Activar el envío automático por WhatsApp
+
+1. En la cuenta de WhatsApp Business conectada a Meta o YCloud, crea una plantilla de utilidad en español (código `es`), con encabezado de **Documento** y un único parámetro de texto posicional en el cuerpo para el nombre. Un ejemplo de cuerpo es «Hola {{1}}, adjuntamos tu expediente de reembolso». Usa un PDF ficticio de muestra y envía la plantilla a revisión. [Configuración de plantillas en Meta](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/message_templates/)
+2. Cuando la plantilla tenga estado aprobado, define en el servidor `WHATSAPP_PLANTILLA_DOCUMENTO` con su nombre exacto. Verifica la aprobación en cada cuenta de WhatsApp Business que vaya a utilizar ese nombre.
+3. Comprueba que la óptica tenga la misma conexión que usa Avisos de entrega. Para YCloud se usa la conexión del tenant configurado. Para Meta se requiere `WHATSAPP_ACCESS_TOKEN` y un número activo en `whatsapp_numeros` para el tenant.
+
+Con la integración activa, administración o ventas confirman el envío en pantalla. El proveedor recibe un enlace de 24 horas para adjuntar el PDF. La aceptación de la API indica que el proveedor recibió la solicitud. El registro evita repetir el envío de la misma versión al mismo teléfono tras una aceptación o una respuesta incierta. Verifica el chat antes de regenerar o intentar otro envío si el resultado quedó incierto.
+
+Sin envío automático, el botón prepara el PDF para el menú de compartir del dispositivo. Elige WhatsApp y el destinatario indicado. Si el dispositivo no admite compartir archivos, abre **WhatsApp con enlace** y envía desde el chat. El enlace firmado dura 7 días y cualquier persona que lo obtenga puede descargar el PDF durante ese plazo.
+
+Las cargas interrumpidas antes de la validación pueden dejar objetos en el bucket privado `documentos-pacientes-temporales`. Si hace falta retirarlos, usa la API de Storage al menos dos horas después de la carga. El expediente contiene datos personales y debe compartirse por los canales autorizados de la óptica.
