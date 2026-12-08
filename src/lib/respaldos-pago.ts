@@ -32,6 +32,8 @@ function documentoPago(pago: Pago, folioVenta?: string) {
 
   const folio = usaFolioPorAbono ? pago.boleta_folio?.trim() : undefined;
   if (folio) return { tipo: "boleta" as const, texto: `Boleta N° ${folio}` };
+  const operacion = usaFolioPorAbono ? pago.numero_voucher?.trim() : undefined;
+  if (operacion && /^[A-Za-z0-9/-]{1,80}$/.test(operacion)) return { tipo: "voucher" as const, texto: `Voucher N° ${operacion}` };
   const adjunto = pago.documentos_paciente?.find(doc => doc.tipo === (esTarjeta ? "voucher" : "boleta"))
     ?? pago.documentos_paciente?.find(doc => doc.tipo === "voucher" || doc.tipo === "boleta");
   if (adjunto?.tipo === "voucher") return { tipo: "voucher" as const, texto: "Voucher adjunto", adjunto: true };
