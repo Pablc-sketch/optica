@@ -80,7 +80,7 @@ export default async function CertificadoFonasaPage({
     supabase
       .from("ventas")
       .select(
-        `id, fecha, fecha_documentos, total, anulada, boleta_folio, boleta_fecha,
+        `id, fecha, fecha_documentos, total, anulada, boleta_folio, boleta_fecha, ocultar_voucher,
          pacientes:paciente_id (nombre, rut, fecha_nacimiento),
          venta_items (
            cristal_slot, cantidad,
@@ -118,8 +118,8 @@ export default async function CertificadoFonasaPage({
   const pares = itemsCristal.reduce((s, i) => s + i.cantidad, 0);
   const cantidadArticulos = pares * 2;
   const pagos = venta.pagos_abonos ?? [];
-  const { filas, totales } = respaldosPago(venta.total, pagos, venta.boleta_folio);
-  const documentos = filas.filter(p => p.documento.tipo === "voucher" || p.documento.tipo === "boleta")
+  const { filas, boletaVenta, totales } = respaldosPago(venta.total, pagos, venta.boleta_folio);
+  const documentos = filas.filter(p => p.documento.tipo === "boleta" || (!venta.ocultar_voucher && p.documento.tipo === "voucher"))
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   // Qué casillas marcar, según lo que de verdad se vendió en esta venta.
@@ -257,7 +257,9 @@ export default async function CertificadoFonasaPage({
           <Linea etiqueta="Artículo específico:" valor={articuloEspecifico} />
           <div>
             <p className="font-semibold">Documentos de compra</p>
-            {documentos.map(p => <Linea key={p.id} etiqueta={p.documento.texto} valor={clp(p.monto)} />)}
+            {boletaVenta
+              ? <Linea etiqueta={`Boleta N° ${boletaVenta.folio}`} valor={clp(boletaVenta.monto)} />
+              : documentos.map(p => <Linea key={p.id} etiqueta={p.documento.texto} valor={clp(p.monto)} />)}
           </div>
           {totales.saldoPendiente > 0 && <Linea etiqueta="Saldo pendiente:" valor={clp(totales.saldoPendiente)} />}
           {venta.boleta_fecha && <Linea etiqueta="Fecha de emisión de la boleta de la venta:" valor={fechaLegible(venta.boleta_fecha)} />}

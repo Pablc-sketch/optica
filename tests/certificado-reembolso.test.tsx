@@ -13,7 +13,7 @@ import Certificado from "../src/app/(app)/(protegido)/ventas/[id]/certificado-fo
 
 function respuestas({ voucher = "000123", anulada = false, posicion = "cerca", cantidad = 2,
   estado = "listo", ocultarVoucher = false, boletaFolio = null as string | null,
-  segundoPar = false, segundaPosicion = "", efectivo = false, saldo = 0 } = {}) {
+  segundoPar = false, segundaPosicion = "", efectivo = false, folioAbono = null as string | null, saldo = 0 } = {}) {
   query.single.mockResolvedValueOnce({ data: { id: "venta", fecha: "2026-10-01T12:00:00Z", anulada, total: (efectivo ? 150 : 100) + saldo,
     ocultar_voucher: ocultarVoucher, boleta_folio: boletaFolio,
     pacientes: { nombre: "Paciente de prueba", rut: "12.345.678-5", fecha_nacimiento: "1950-01-01" },
@@ -21,7 +21,7 @@ function respuestas({ voucher = "000123", anulada = false, posicion = "cerca", c
       ...(segundoPar ? [{ cristal_slot: 2, cantidad: 1, ordenes_trabajo: { tipo_lente_2: "Monofocal", posicion_2: segundaPosicion, estado: "montaje" } }] : [])],
     pagos_abonos: [
       { id: "tarjeta", fecha: "2026-10-15T12:00:00Z", monto: 100, medio_pago: "debito", numero_voucher: voucher },
-      ...(efectivo ? [{ id: "efectivo", fecha: "2026-10-01T12:00:00Z", monto: 50, medio_pago: "efectivo" }] : []),
+      ...(efectivo ? [{ id: "efectivo", fecha: "2026-10-01T12:00:00Z", monto: 50, medio_pago: "efectivo", boleta_folio: folioAbono }] : []),
     ],
   }, error: null });
   query.single.mockResolvedValueOnce({ data: { nombre_comercial: "Prueba", razon_social: "Empresa prueba", rut_empresa: "76.000.000-0" }, error: null });
@@ -70,17 +70,28 @@ describe("certificado fiel a la venta", () => {
     expect(await html()).not.toContain("ENTREGADO");
   });
   it("lista la boleta y el voucher con los montos de sus abonos", async () => {
-    respuestas({ efectivo: true, boletaFolio: "123", ocultarVoucher: true });
+    respuestas({ efectivo: true, folioAbono: "123" });
     const documento = await html();
     expect(documento).toMatch(/Boleta N° 123.*?\$50/);
     expect(documento).toMatch(/Voucher N° 000123.*?\$100/);
     expect(documento).toContain("IMPRIMIR_PRUEBA");
   });
-  it("la boleta del efectivo no permite imprimir si falta el voucher", async () => {
-    respuestas({ efectivo: true, voucher: "", boletaFolio: "123" });
+  it("la boleta de la venta se muestra una vez por el total y permite imprimir sin voucher", async () => {
+    for (const voucher of ["", "000123"]) {
+      respuestas({ efectivo: true, folioAbono: "456", voucher, boletaFolio: "123" });
+      const documento = await html();
+      expect(documento).toContain("IMPRIMIR_PRUEBA");
+      expect(documento).toMatch(/Boleta N° 123.*?\$150/);
+      expect(documento.match(/Boleta N° 123/g)).toHaveLength(1);
+      expect(documento).not.toContain("Boleta N° 456");
+      expect(documento).not.toContain("Voucher N°");
+    }
+  });
+  it("respeta ocultar el voucher si no hay boleta de la venta", async () => {
+    respuestas({ ocultarVoucher: true });
     const documento = await html();
-    expect(documento).not.toContain("IMPRIMIR_PRUEBA");
-    expect(documento).toContain("los números de voucher");
+    expect(documento).toContain("IMPRIMIR_PRUEBA");
+    expect(documento).not.toContain("Voucher N°");
   });
   it("el voucher no permite imprimir si falta la boleta del efectivo", async () => {
     respuestas({ efectivo: true });

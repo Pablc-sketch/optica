@@ -15,7 +15,9 @@ En Seguros, busca al paciente por nombre o RUT y abre **Preparar reembolso** en 
 
 ## Pagos mixtos
 
-En **Pagos y documentos**, revisa cada abono por fecha, medio y monto. Para tarjeta de débito o crédito, copia el número del voucher del POS, que tiene validez como boleta electrónica. Para efectivo y transferencia, emite boleta electrónica y anota el folio en el abono. Si el abono carece de folio propio, Lentia muestra el folio registrado en la venta para ese pago. Coteja los montos con los originales. [SII sobre boleta electrónica y voucher](https://www.sii.cl/destacados/boleta_electronica_voucher/index.html).
+En **Pagos y documentos**, revisa cada abono por fecha, medio y monto. Para débito o crédito, el voucher del POS tiene validez como boleta electrónica. Para efectivo y transferencia, siempre se emite boleta electrónica. El SII permite declarar el modelo de emisión que siempre emite boleta, incluso para pagos electrónicos. [SII sobre boleta electrónica y voucher](https://www.sii.cl/destacados/boleta_electronica_voucher/index.html).
+
+Si está anotada la boleta de la venta, Lentia la usa como respaldo para cualquier abono que carezca de su voucher o folio propio. El certificado y el comprobante muestran esa boleta una sola vez por el total de la venta. Si la venta carece de folio, anota el voucher de cada pago con tarjeta y el folio de cada abono en efectivo o por transferencia. Coteja los montos y el RUT emisor con los originales.
 
 Antes de presentar, confirma con Fonasa qué fecha cuenta, el plazo y el monto aplicable.
 

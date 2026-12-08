@@ -40,13 +40,21 @@ describe("respaldos por pago", () => {
     expect(filas.map(p => p.documento.texto)).toEqual(["Boleta N° 00048", "Boleta N° 51"]);
   });
 
-  it("pide el voucher de la tarjeta aunque la venta tenga boleta", () => {
-    const { filas, totales, pasos } = respaldosPago(50000, [
+  it("usa la boleta de la venta para efectivo y tarjeta sin documento propio", () => {
+    const { filas, boletaVenta, totales, pasos } = respaldosPago(50000, [
       { ...efectivo, boleta_folio: null }, { ...tarjeta, numero_voucher: null },
     ], "51");
-    expect(filas[1].documento.texto).toBe("Falta el N° de voucher");
-    expect(totales).toEqual({ voucher: 0, boleta: 20000, sinRespaldo: 30000, saldoPendiente: 0 });
-    expect(pasos).toEqual(["Copia el número de cada voucher desde el original."]);
+    expect(filas.map(p => p.documento.texto)).toEqual(["Boleta N° 51", "Boleta N° 51"]);
+    expect(boletaVenta).toEqual({ folio: "51", monto: 50000 });
+    expect(totales).toEqual({ voucher: 0, boleta: 50000, sinRespaldo: 0, saldoPendiente: 0 });
+    expect(pasos).toEqual([]);
+  });
+
+  it("prioriza el voucher válido para la fila de tarjeta y lo pide si faltan ambos respaldos", () => {
+    expect(respaldosPago(30000, [tarjeta], "51").filas[0].documento.texto).toBe("Voucher N° 00092");
+    const sinVoucher = respaldosPago(30000, [{ ...tarjeta, numero_voucher: null }]);
+    expect(sinVoucher.filas[0].documento.texto).toBe("Falta el N° de voucher");
+    expect(sinVoucher.pasos).toEqual(["Copia el número de cada voucher desde el original."]);
   });
 
   it("distingue el saldo pendiente de un pago sin respaldo e ignora montos no positivos", () => {
@@ -56,8 +64,10 @@ describe("respaldos por pago", () => {
     expect(pasos.join(" ")).toContain("Hay saldo pendiente");
   });
 
-  it("pide revisar un medio desconocido", () => {
-    const { filas, totales } = respaldosPago(20000, [{ ...efectivo, medio_pago: "otro" }], "51");
+  it("usa la boleta de la venta para otro medio y pide revisión si falta", () => {
+    const pago = { ...efectivo, medio_pago: "otro" };
+    expect(respaldosPago(20000, [pago], "51").filas[0].documento.texto).toBe("Boleta N° 51");
+    const { filas, totales } = respaldosPago(20000, [pago]);
     expect(filas[0].documento.tipo).toBe("revisarMedio");
     expect(totales.sinRespaldo).toBe(20000);
   });
