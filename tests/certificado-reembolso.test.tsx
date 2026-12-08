@@ -54,12 +54,12 @@ describe("certificado fiel a la venta", () => {
     respuestas({ posicion: "" });
     expect(await html()).not.toContain("[X] Lejos");
   });
-  it("permite imprimir con voucher en papel cuando falta el número", async () => {
+  it("deja el número del voucher en blanco cuando falta", async () => {
     respuestas({ voucher: "" });
     const documento = await html();
     expect(documento).toContain("IMPRIMIR_PRUEBA");
-    expect(documento).toMatch(/Voucher en papel \(corchetear\).*?\$100/);
-    expect(documento).not.toContain("Voucher N°");
+    expect(documento).toMatch(/Voucher N° <span[^>]*aria-label="en blanco"[^>]*><\/span>.*?\$100/);
+    expect(documento).not.toContain("corchetear");
   });
   it("no ofrece imprimir un certificado de venta anulada", async () => {
     respuestas({ anulada: true });
