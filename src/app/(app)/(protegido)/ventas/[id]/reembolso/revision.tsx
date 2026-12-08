@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { GUIAS_REEMBOLSO, pendientesCompra, type CompraReembolso } from '@/lib/reembolso';
 import { fechaDocumentos } from '@/lib/fecha-documentos';
@@ -10,8 +10,14 @@ import { clp } from '@/lib/clp';
 import { diaEnChile, fechaLegible } from '@/lib/fechas';
 import { respaldosPago } from '@/lib/respaldos-pago';
 import CabeceraPagina from '@/components/cabecera-pagina';
+import AdjuntarBoleta from '@/components/adjuntar-boleta';
+import type { datosExpediente } from '@/lib/actions/expedientes';
 
-export default function RevisionReembolso({ compra }: { compra: CompraReembolso }) {
+export default function RevisionReembolso({ compra, expediente, children }: {
+  compra: CompraReembolso;
+  expediente: Awaited<ReturnType<typeof datosExpediente>>;
+  children?: ReactNode;
+}) {
   const [entidad, setEntidad] = useState(compra.reembolso_entidad ?? 'fonasa');
   const [fecha, setFecha] = useState(fechaDocumentos(compra.fecha,compra.pagos,compra.fecha_documentos));
   const [mensaje, setMensaje] = useState('');
@@ -93,11 +99,15 @@ export default function RevisionReembolso({ compra }: { compra: CompraReembolso 
     <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
       <h2 className="font-semibold">Documentos</h2>
       <div className="flex flex-wrap gap-2">
-        <button disabled={ocupado || !fecha || compra.anulada} onClick={() => guardar('expediente')} className="rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-50">{ocupado ? 'Guardando…' : 'Guardar y preparar PDF'}</button>
+        {expediente && !cambios && <Link href={`/ventas/${compra.id}/expediente`} className={boton}>Vista previa del expediente</Link>}
         {entidad === 'fonasa' && <button disabled={ocupado || !fecha || compra.anulada} onClick={() => guardar('certificado-fonasa')} className={boton}>Ver certificado</button>}
         <button disabled={ocupado || !fecha || compra.anulada} onClick={() => guardar('comprobante')} className={boton}>Ver comprobante</button>
       </div>
     </section>
+    {expediente && <AdjuntarBoleta ventaId={compra.id} datos={expediente} deshabilitado={ocupado || cambios}>
+      {children}
+    </AdjuntarBoleta>}
+    {!compra.anulada && !expediente && <p className="text-sm">Asocia un paciente a la compra para guardar el expediente.</p>}
     {pendientes.length > 0 && <details className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Revisar datos ({pendientes.length})</summary>
       <ul className="mt-2 list-inside list-disc space-y-1">{pendientes.map(p => <li key={p}>{p}</li>)}</ul>
