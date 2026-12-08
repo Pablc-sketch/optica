@@ -98,7 +98,7 @@ export default async function CertificadoFonasaPage({
   if (venta.anulada) return <p className="rounded-xl bg-amber-50 p-4">{VENTA_ANULADA}</p>;
 
   const optica = tenantRes.data;
-  const paciente = venta.pacientes as unknown as {
+  const paciente = uno(venta.pacientes) as unknown as {
     nombre: string;
     rut: string | null;
     fecha_nacimiento: string | null;
@@ -223,6 +223,8 @@ export default async function CertificadoFonasaPage({
           <Linea etiqueta="Rut:" valor={formatearRut(paciente?.rut)} />
           <Linea etiqueta="Nombre de la tienda:" valor={nombreTienda} />
           <Linea etiqueta="Rut de la tienda:" valor={formatearRut(optica?.rut_empresa)} />
+          <Linea etiqueta="Fecha de compra:" valor={fechaLegible(diaEnChile(venta.fecha))} />
+          <Linea etiqueta="Total de la compra:" valor={clp(venta.total)} />
           <Linea etiqueta="Fecha del certificado:" valor={fechaCompra} />
           <Linea
             etiqueta="Cantidad de artículos:"
@@ -233,7 +235,7 @@ export default async function CertificadoFonasaPage({
             <p className="font-semibold">Documentos de compra</p>
             {boletaVenta && <Linea etiqueta={`Boleta N° ${boletaVenta.folio}`} valor={clp(boletaVenta.monto)} />}
             {documentos.filter(p => !boletaVenta || p.documento.adjunto).map(p =>
-              <Linea key={p.id} etiqueta={p.documento.adjunto ? "Documento adjunto" : p.documento.texto} valor={clp(p.monto)} />)}
+              <Linea key={p.id} etiqueta={p.documento.texto} valor={clp(p.monto)} />)}
           </div>
           {totales.saldoPendiente > 0 && <Linea etiqueta="Saldo pendiente:" valor={clp(totales.saldoPendiente)} />}
           {venta.boleta_fecha && <Linea etiqueta="Fecha de emisión de la boleta de la venta:" valor={fechaLegible(venta.boleta_fecha)} />}

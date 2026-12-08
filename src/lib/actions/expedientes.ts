@@ -52,7 +52,7 @@ export async function datosExpediente(ventaId: string) {
     pacienteId, nombre: paciente.nombre,
     telefono: telefonoParaWhatsapp(paciente.telefono),
     api: Boolean(api),
-    fonasa: compra.reembolso_entidad === "fonasa",
+    fonasa: (compra.reembolso_entidad ?? "fonasa") === "fonasa",
     guardado, huella,
     desactualizado: Boolean(guardado && guardado.huella_reembolso !== huella),
     adjuntos: [...adjuntos.values()],
