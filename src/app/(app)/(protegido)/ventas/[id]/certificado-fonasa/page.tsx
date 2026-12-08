@@ -51,7 +51,7 @@ const PRESTACIONES = [
 // Una línea del formulario: la etiqueta impresa y, al lado, el dato sobre
 // la raya — igual que el formulario en papel, para poder cotejarlo campo
 // por campo con el original de Fonasa.
-function Linea({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+function Linea({ etiqueta, valor }: { etiqueta: React.ReactNode; valor: string }) {
   return (
     <p className="flex items-end gap-2 text-[15px] leading-8">
       <span className="shrink-0">{etiqueta}</span>
@@ -233,7 +233,10 @@ export default async function CertificadoFonasaPage({
             <p className="font-semibold">Documentos de compra</p>
             {boletaVenta && <Linea etiqueta={`Boleta N° ${boletaVenta.folio}`} valor={clp(boletaVenta.monto)} />}
             {documentos.filter(p => !boletaVenta || p.documento.adjunto).map(p =>
-              <Linea key={p.id} etiqueta={p.documento.adjunto ? "Documento adjunto" : p.documento.texto} valor={clp(p.monto)} />)}
+              <Linea key={p.id} valor={clp(p.monto)} etiqueta={p.documento.adjunto ? "Documento adjunto"
+                : p.documento.papel
+                  ? <>{p.documento.tipo === "boleta" ? "Boleta N°" : "Voucher N°"} <span className="inline-block w-40 border-b border-neutral-500" aria-label="en blanco" /></>
+                  : p.documento.texto} />)}
           </div>
           {totales.saldoPendiente > 0 && <Linea etiqueta="Saldo pendiente:" valor={clp(totales.saldoPendiente)} />}
           {venta.boleta_fecha && <Linea etiqueta="Fecha de emisión de la boleta de la venta:" valor={fechaLegible(venta.boleta_fecha)} />}
