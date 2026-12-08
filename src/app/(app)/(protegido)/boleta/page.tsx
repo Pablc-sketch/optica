@@ -1,4 +1,4 @@
-import { requiereVoucher } from "@/lib/voucher";
+import { AYUDA_VOUCHER, requiereVoucher } from "@/lib/voucher";
 import BotonEnviar from "@/components/boton-enviar";
 import { createClient } from "@/lib/supabase/server";
 import { clp } from "@/lib/clp";
@@ -139,12 +139,13 @@ export default async function BoletaPage() {
                                   {MEDIOS_PAGO[pa.medio_pago] ?? pa.medio_pago}
                                 </span>
                                 <span className="font-semibold">{clp(pa.monto)}</span>
-                                {requiereVoucher(pa.medio_pago,pa.monto) && <form action={actualizarVoucherAbono} className="ml-auto flex items-center gap-1.5">
+                                {requiereVoucher(pa.medio_pago,pa.monto) && <form action={actualizarVoucherAbono} className="ml-auto flex flex-wrap items-center gap-1.5">
                                   <input type="hidden" name="abono_id" value={pa.id} />
                                   <span className="text-xs text-tinta-suave">Voucher</span>
                                   <input
                                     name="numero_voucher"
                                     aria-label="Número de voucher de este abono"
+                                    aria-describedby={`voucher-ayuda-${pa.id}`}
                                     required
                                     maxLength={80}
                                     defaultValue={pa.numero_voucher ?? ""}
@@ -152,6 +153,7 @@ export default async function BoletaPage() {
                                     className="w-28 rounded-lg border border-tinta-suave/30 bg-white px-2 py-1 text-xs outline-none focus:border-brand"
                                   />
                                   <BotonEnviar className="rounded-lg border border-tinta-suave/30 px-3 py-2 text-sm font-medium hover:bg-crema">Guardar</BotonEnviar>
+                                  <span id={`voucher-ayuda-${pa.id}`} className="w-full text-xs text-tinta-suave">{AYUDA_VOUCHER}</span>
                                 </form>}
                               </li>
                             ))}

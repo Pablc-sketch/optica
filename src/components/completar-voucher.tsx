@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { actualizarBoletaAbono, actualizarVoucherAbono } from "@/lib/actions/ventas";
+import { AYUDA_FOLIO_BOLETA } from "@/lib/respaldos-pago";
 import CampoVoucher from "./campo-voucher";
 
 export default function CompletarVoucher({ abonoId, folio }: { abonoId: string; folio?: string | null }) {
@@ -26,6 +27,7 @@ export default function CompletarVoucher({ abonoId, folio }: { abonoId: string; 
         <input name="boleta_folio" inputMode="numeric" pattern="[0-9]{1,20}" maxLength={20}
           value={numero} onChange={e => setNumero(e.target.value)} disabled={pendiente}
           className="rounded-lg border bg-white px-3 py-2 text-base" />
+        <span className="text-xs font-normal text-tinta-suave">{AYUDA_FOLIO_BOLETA}</span>
         {folio && <span className="text-xs font-normal">Borra el folio y guarda para quitarlo de este abono.</span>}
       </label> : <CampoVoucher value={numero} onChange={setNumero} disabled={pendiente} />}
       <button disabled={pendiente} className="self-start rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{pendiente ? "Guardando…" : esBoleta ? "Guardar folio" : "Guardar voucher de este abono"}</button>

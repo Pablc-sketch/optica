@@ -14,12 +14,12 @@ vi.mock("@/components/completar-voucher", () => ({ default: () => <span>COMPLETA
 vi.mock("../src/app/(app)/(protegido)/ventas/anular-venta", () => ({ default: () => null }));
 import Comprobante from "../src/app/(app)/(protegido)/ventas/[id]/comprobante/page";
 
-function respuestas({ ocultar = false, voucher = "000123", folio = null as string | null } = {}) {
+function respuestas({ ocultar = false, voucher = "000123", folio = null as string | null, adjunto = false } = {}) {
   query.single.mockResolvedValueOnce({ data: {
     id: "venta-prueba", fecha: "2026-10-01T12:00:00Z", total: 100, anulada: false,
     estado_pago: "pagado", ocultar_voucher: ocultar, boleta_folio: folio,
     pacientes: null, venta_items: [],
-    pagos_abonos: [{ id: "pago-prueba", fecha: "2026-10-01T12:00:00Z", monto: 100, medio_pago: "debito", numero_voucher: voucher }],
+    pagos_abonos: [{ id: "pago-prueba", fecha: "2026-10-01T12:00:00Z", monto: 100, medio_pago: "debito", numero_voucher: voucher, documentos_paciente: adjunto ? [{ tipo: "voucher" }] : [] }],
   }, error: null });
   query.single.mockResolvedValueOnce({ data: { nombre_comercial: "Óptica de prueba", razon_social: "Empresa de prueba", rut_empresa: "76.000.000-0" }, error: null });
 }
@@ -45,6 +45,13 @@ describe("respaldo del comprobante", () => {
     expect(documento).toContain("IMPRIMIR_PRUEBA");
     expect(documento).toContain('data-pdf-ready="si"');
     expect(documento).not.toContain("Operación / voucher:");
+  });
+  it("queda listo con un voucher adjunto sin número", async () => {
+    respuestas({ voucher: "", adjunto: true });
+    const documento = await html();
+    expect(documento).toContain('data-pdf-ready="si"');
+    expect(documento).toContain("Voucher adjunto");
+    expect(documento).not.toContain("COMPLETAR_VOUCHER_PRUEBA");
   });
   it("acepta el folio guardado como respaldo alternativo al voucher", async () => {
     respuestas({ ocultar: true, voucher: "", folio: "000456" });

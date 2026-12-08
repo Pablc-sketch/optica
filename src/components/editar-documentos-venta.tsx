@@ -1,4 +1,7 @@
 "use client";
+
+import { AYUDA_VOUCHER } from "@/lib/voucher";
+import { AYUDA_FOLIO_BOLETA } from "@/lib/respaldos-pago";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { corregirDocumento } from "@/lib/actions/documentos-venta";
@@ -66,6 +69,7 @@ export default function EditarDocumentosVenta({
             <label className="block text-sm font-semibold">
               N° de voucher
               <input className={campo} name="numero_voucher" maxLength={80} defaultValue={p.numero_voucher || ""} />
+              <span className="text-xs font-normal text-tinta-suave">{AYUDA_VOUCHER}</span>
             </label>
             <button disabled={ocupado} className="rounded-lg bg-brand px-4 py-2.5 font-semibold text-white disabled:opacity-60">Guardar abono</button>
           </form>
@@ -82,7 +86,8 @@ export default function EditarDocumentosVenta({
           </label>
           <label className="block text-sm font-semibold">
             Folio e-Boleta
-            <input className={campo} name="boleta_folio" inputMode="numeric" pattern="[0-9]{1,20}" defaultValue={venta.boleta_folio || ""} />
+            <input className={campo} name="boleta_folio" inputMode="numeric" pattern="[0-9]{1,20}" maxLength={20} defaultValue={venta.boleta_folio || ""} />
+            <span className="text-xs font-normal text-tinta-suave">{AYUDA_FOLIO_BOLETA}</span>
           </label>
           <label className="block text-sm font-semibold">
             Fecha de la boleta

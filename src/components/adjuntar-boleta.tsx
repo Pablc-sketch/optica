@@ -3,7 +3,7 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { enlaceDocumentoPaciente } from "@/lib/actions/documentos-paciente";
 import type { datosExpediente } from "@/lib/actions/expedientes";
-import { MAX_DOCUMENTO, type DocumentoPaciente } from "@/lib/documentos-paciente";
+import { MAX_DOCUMENTO } from "@/lib/documentos-paciente";
 import type { AdjuntoExpediente } from "@/lib/pdf-expediente";
 import { subirDocumentoPaciente } from "@/lib/subir-documento-paciente";
 import ArchivoPaciente from "./archivo-paciente";
@@ -35,14 +35,12 @@ export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children
   children: ReactNode;
 }) {
   const [adjuntos, setAdjuntos] = useState<AdjuntoExpediente[]>([]);
-  const [generado, setGenerado] = useState<DocumentoPaciente | null>(null);
   const [error, setError] = useState("");
   const [estado, setEstado] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const bloqueo = useRef(false);
   const contenido = useRef<HTMLDivElement>(null);
-  const guardado = datos.guardado && (!generado || datos.guardado.creado_en >= generado.creado_en)
-    ? datos.guardado : generado;
+  const { guardado } = datos;
 
   async function procesar(avance: string, operacion: () => Promise<void>) {
     if (bloqueo.current) return;
@@ -107,7 +105,7 @@ export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children
       const pdf = new File([new Uint8Array(bytes).buffer], NOMBRE, { type: "application/pdf" });
       if (pdf.size > MAX_DOCUMENTO) throw new Error("El expediente supera 15 MB. Reduce el tamaño de los archivos adjuntos.");
       setEstado("Guardando el expediente…");
-      setGenerado(await subirDocumentoPaciente(pdf, { pacienteId: datos.pacienteId, ventaId, tipo: "expediente" }));
+      await subirDocumentoPaciente(pdf, { pacienteId: datos.pacienteId, ventaId, tipo: "expediente" });
       const url = URL.createObjectURL(pdf);
       const enlace = document.createElement("a");
       enlace.href = url;

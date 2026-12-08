@@ -1,3 +1,4 @@
+export const AYUDA_VOUCHER = "Copia el N° de operación completo de Mercado Pago (unos 12 dígitos).";
 export const MENSAJE_VOUCHER = "Anota el número de operación o voucher de la máquina de Mercado Pago.";
 
 export function requiereVoucher(medio: string, monto = 1): boolean {

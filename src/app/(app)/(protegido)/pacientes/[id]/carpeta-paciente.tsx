@@ -39,7 +39,7 @@ export default async function CarpetaPaciente({ supabase, tenantId, pacienteId, 
     })),
   }));
   const bloque = "space-y-2 rounded-xl bg-white p-3";
-  return <section className="space-y-3 rounded-2xl bg-crema-claro p-4 shadow-sm">
+  return <section id="carpeta-del-paciente" className="space-y-3 rounded-2xl bg-crema-claro p-4 shadow-sm">
     <h2 className="text-lg font-bold text-brand-dark">Carpeta del paciente</h2>
     <details className={bloque}>
       <summary className="cursor-pointer font-semibold">Recetas ({recetas.length})</summary>

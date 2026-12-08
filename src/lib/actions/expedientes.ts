@@ -11,12 +11,12 @@ const ROLES = ["admin", "ventas"] as const;
 const BUCKET = "documentos-pacientes";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-async function configuracionApi({ supabase, tenantId }: Awaited<ReturnType<typeof requerirPerfil>>) {
+async function configuracionApi(tenantId: string) {
   const plantilla = process.env.WHATSAPP_PLANTILLA_DOCUMENTO?.trim();
   if (!plantilla) return null;
   if (ycloudActivo(tenantId)) return { plantilla, phoneId: null };
   if (!process.env.WHATSAPP_ACCESS_TOKEN) return null;
-  const { data, error } = await supabase.from("whatsapp_numeros").select("phone_number_id, activo")
+  const { data, error } = await createAdminClient().from("whatsapp_numeros").select("phone_number_id, activo")
     .eq("tenant_id", tenantId).maybeSingle();
   if (error) throw new Error("No se pudo verificar la conexión con WhatsApp.");
   return data?.activo && /^\d{5,30}$/.test(data.phone_number_id ?? "")
@@ -40,7 +40,7 @@ export async function datosExpediente(ventaId: string) {
   const [paciente, archivos, api] = await Promise.all([
     supabase.from("pacientes").select("nombre, telefono").eq("tenant_id", tenantId).eq("id", pacienteId).maybeSingle(),
     ids.length ? documentos.or(`venta_id.eq.${ventaId},abono_id.in.(${ids.join(",")})`) : documentos.eq("venta_id", ventaId),
-    configuracionApi(perfil),
+    configuracionApi(tenantId),
   ]);
   if (paciente.error || archivos.error) throw new Error("No se pudieron cargar los documentos guardados.");
   if (!paciente.data) return null;
@@ -62,16 +62,15 @@ async function contextoEnvio(id: string, telefonoConfirmado: string) {
   const { data: doc } = await supabase.from("documentos_paciente").select("ruta, nombre, paciente_id, venta_id")
     .eq("tenant_id", tenantId).eq("id", id).eq("tipo", "expediente").maybeSingle();
   if (!doc?.venta_id) throw new Error("No se encontró un expediente asociado a una compra.");
-  const [paciente, venta, api] = await Promise.all([
+  const [paciente, venta] = await Promise.all([
     supabase.from("pacientes").select("nombre, telefono").eq("tenant_id", tenantId).eq("id", doc.paciente_id).maybeSingle(),
     supabase.from("ventas").select("id").eq("tenant_id", tenantId).eq("id", doc.venta_id)
       .eq("paciente_id", doc.paciente_id).eq("anulada", false).maybeSingle(),
-    configuracionApi(perfil),
   ]);
   if (!venta.data || !paciente.data) throw new Error("La compra o el paciente ya no están disponibles.");
   const telefono = telefonoParaWhatsapp(paciente.data.telefono);
   if (!telefono || telefono !== telefonoConfirmado) throw new Error("El teléfono cambió. Revisa la ficha y recarga la página.");
-  return { tenantId, api, doc, telefono, nombre: String(paciente.data.nombre).replace(/\s+/g, " ").trim() };
+  return { tenantId, api: await configuracionApi(tenantId), doc, telefono, nombre: String(paciente.data.nombre).replace(/\s+/g, " ").trim() };
 }
 
 export async function prepararEnlaceExpediente(id: string, telefonoConfirmado: string) {

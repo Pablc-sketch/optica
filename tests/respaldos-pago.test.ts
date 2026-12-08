@@ -72,6 +72,33 @@ describe("respaldos por pago", () => {
     expect(totales.sinRespaldo).toBe(20000);
   });
 
+  it("usa el adjunto de cada abono antes de la boleta de la venta", () => {
+    const { filas, totales, pasos } = respaldosPago(50000, [
+      { ...efectivo, boleta_folio: null, documentos_paciente: [{ tipo: "boleta" }] },
+      { ...tarjeta, numero_voucher: null, documentos_paciente: [{ tipo: "voucher" }] },
+    ], "51");
+    expect(filas.map(p => [p.documento.texto, p.documento.adjunto])).toEqual([
+      ["Boleta adjunta", true], ["Voucher adjunto", true],
+    ]);
+    expect(totales).toEqual({ voucher: 30000, boleta: 20000, sinRespaldo: 0, saldoPendiente: 0 });
+    expect(pasos).toEqual([]);
+  });
+
+  it("prefiere los números anotados y omite adjuntos de otro tipo", () => {
+    const { filas } = respaldosPago(70000, [
+      { ...efectivo, boleta_folio: "1", documentos_paciente: [{ tipo: "voucher" }] },
+      { ...tarjeta, numero_voucher: "123456789012", documentos_paciente: [{ tipo: "boleta" }] },
+      { ...efectivo, boleta_folio: null, documentos_paciente: [{ tipo: "receta" }] },
+    ]);
+    expect(filas.map(p => p.documento.texto)).toEqual([
+      "Boleta N° 1", "Voucher N° 123456789012", "Falta emitir/anotar la boleta",
+    ]);
+  });
+
+  it.each(["1", "2", "3"])("acepta el folio correlativo %s sin ceros iniciales", folio => {
+    expect(folioBoletaValido(folio)).toBe(true);
+  });
+
   it("acepta solo folios de hasta 20 dígitos y conserva los ceros", () => {
     expect(folioBoletaValido("0001")).toBe(true);
     expect(folioBoletaValido("1".repeat(20))).toBe(true);

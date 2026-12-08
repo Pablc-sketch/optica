@@ -26,7 +26,7 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
     supabase
       .from("ventas")
       .select(
-        `id, fecha, fecha_documentos, total, estado_pago, anulada, anulada_motivo, boleta_folio, boleta_fecha, ocultar_voucher,
+        `id, paciente_id, fecha, fecha_documentos, total, estado_pago, anulada, anulada_motivo, boleta_folio, boleta_fecha, ocultar_voucher,
          pacientes:paciente_id (nombre, rut, fecha_nacimiento),
          venta_items (descripcion, cantidad, precio_unitario, descuento, cristal_slot,
            ordenes_trabajo:ot_id (folio, tipo_lente, tratamiento, posicion, tipo_lente_2, tratamiento_2, posicion_2)),
@@ -131,9 +131,15 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         <Link href={`/ventas/${venta.id}/reembolso`} className="mt-2 inline-block font-semibold text-brand-dark underline">Preparar reembolso y cotejar RUT</Link>
       </details>
 
-      {!venta.anulada && (sinVoucher.length > 0 || pagosConBoleta.length > 0) && (
+      {!venta.anulada && (!listo || pagosConBoleta.length > 0) && (
         <section id="pagos-y-documentos" className="rounded-xl border border-tinta-suave/20 p-4 print:hidden">
           <h2 className="font-semibold">Pagos y documentos</h2>
+          {!listo && venta.paciente_id && <Link href={`/pacientes/${venta.paciente_id}#carpeta-del-paciente`} className="mt-2 inline-block text-sm underline">
+            Subir boleta o voucher a la carpeta del paciente
+          </Link>}
+          {filas.filter(p => p.documento.tipo === "revisarMedio").map(p => <p key={p.id} className="mt-2 text-sm">
+            {fechaLegible(diaEnChile(p.fecha))} · {clp(p.monto)} · {p.documento.texto}
+          </p>)}
           {sinVoucher.map(p => <div key={p.id} className="mt-3">
             <p className="text-sm font-semibold">{fechaLegible(diaEnChile(p.fecha))} · {clp(p.monto)} · {p.documento.texto}</p>
             <CompletarVoucher abonoId={p.id} />

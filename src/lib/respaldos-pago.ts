@@ -15,6 +15,8 @@ export function requiereBoleta(medio: string): boolean {
   return medio === "efectivo" || medio === "transferencia";
 }
 
+export const AYUDA_FOLIO_BOLETA = "Usa el folio correlativo del SII (1, 2, 3…), sin agregar ceros.";
+
 export function folioBoletaValido(valor: unknown): valor is string {
   return typeof valor === "string" && /^[0-9]{1,20}$/.test(valor);
 }
