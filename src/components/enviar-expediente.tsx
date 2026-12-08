@@ -10,7 +10,7 @@ export default function EnviarExpediente({ id, nombre, telefono, pacienteId, api
   const [pendiente, iniciar] = useTransition();
   const [mensaje, setMensaje] = useState("");
   const [archivo, setArchivo] = useState<File>();
-  const [enlace, setEnlace] = useState("");
+  const [enlace, setEnlace] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const boton = "rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50";
 
@@ -38,8 +38,8 @@ export default function EnviarExpediente({ id, nombre, telefono, pacienteId, api
             }
           }
         }
-        const resultado = await prepararEnlaceExpediente(id, destino);
-        if (resultado.url) setEnlace(resultado.url);
+        const resultado = await prepararArchivoExpediente(id, destino, false);
+        if (resultado.listo) setEnlace(true);
         else setMensaje(resultado.error ?? "No se pudo preparar WhatsApp.");
       } catch {
         setMensaje("No se pudo preparar el PDF. Intenta de nuevo.");
@@ -62,9 +62,9 @@ export default function EnviarExpediente({ id, nombre, telefono, pacienteId, api
         setArchivo(undefined);
         iniciar(async () => {
           try {
-            const resultado = await prepararEnlaceExpediente(id, destino);
-            if (resultado.url) {
-              setEnlace(resultado.url);
+            const resultado = await prepararArchivoExpediente(id, destino, false);
+            if (resultado.listo) {
+              setEnlace(true);
               setMensaje("El dispositivo no pudo adjuntar el PDF. Puedes enviar el enlace.");
             } else setMensaje(resultado.error ?? "No se pudo preparar WhatsApp.");
           } catch { setMensaje("No se pudo preparar el enlace. Intenta de nuevo."); }

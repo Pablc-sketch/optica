@@ -4,10 +4,10 @@ import { exigirRolPagina } from "@/lib/autorizacion";
 import { formatearRut } from "@/lib/rut";
 import { diaEnChile, edadEnAnios, fechaLegible } from "@/lib/fechas";
 import BotonImprimir from "@/components/boton-imprimir";
-import { respaldosPago } from "@/lib/respaldos-pago";
+import { prestacionDelPar, revisarReembolso, VENTA_ANULADA } from "@/lib/reembolso-listo";
 import { clp } from "@/lib/clp";
 import { fechaDocumentos } from "@/lib/fecha-documentos";
-import { rutReembolso } from "@/lib/reembolso";
+
 
 // Certificado de compra para el reembolso de Fonasa.
 //
@@ -83,9 +83,9 @@ export default async function CertificadoFonasaPage({
         `id, fecha, fecha_documentos, total, anulada, boleta_folio, boleta_fecha, ocultar_voucher,
          pacientes:paciente_id (nombre, rut, fecha_nacimiento),
          venta_items (
-           cristal_slot, cantidad,
+           cristal_slot, cantidad, descripcion, precio_unitario, descuento,
            ordenes_trabajo:ot_id (estado, tipo_lente, posicion, tipo_lente_2, posicion_2)
-         ), pagos_abonos (id, monto, medio_pago, numero_voucher, boleta_folio, fecha, documentos_paciente(tipo))`
+         ), pagos_abonos (id, venta_id, monto, medio_pago, numero_voucher, boleta_folio, fecha, documentos_paciente(tipo))`
       )
       .eq("id", id)
       .eq("tenant_id", tenantId)
@@ -95,6 +95,7 @@ export default async function CertificadoFonasaPage({
 
   const venta = ventaRes.data;
   if (!venta) notFound();
+  if (venta.anulada) return <p className="rounded-xl bg-amber-50 p-4">{VENTA_ANULADA}</p>;
 
   const optica = tenantRes.data;
   const paciente = venta.pacientes as unknown as {
@@ -118,24 +119,13 @@ export default async function CertificadoFonasaPage({
   const pares = itemsCristal.reduce((s, i) => s + i.cantidad, 0);
   const cantidadArticulos = pares * 2;
   const pagos = venta.pagos_abonos ?? [];
-  const { filas, boletaVenta, totales } = respaldosPago(venta.total, pagos, venta.boleta_folio);
+  const revision = revisarReembolso({ ...venta, paciente, optica, items: venta.venta_items ?? [], pagos });
+  const { filas, boletaVenta, totales } = revision.respaldos;
   const documentos = filas.filter(p => p.documento.adjunto || p.documento.tipo === "boleta" || (!venta.ocultar_voucher && p.documento.tipo === "voucher"))
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   // Qué casillas marcar, según lo que de verdad se vendió en esta venta.
-  const marcadas = new Set<string>();
-  let detalleIncompleto = false;
-  for (const item of itemsCristal) {
-    const ot = uno(item.ordenes_trabajo as unknown as OtRel);
-    if (!ot) { detalleIncompleto = true; continue; }
-    const tipo = item.cristal_slot === 2 ? ot.tipo_lente_2 : ot.tipo_lente;
-    const posicion = item.cristal_slot === 2 ? ot.posicion_2 : ot.posicion;
-    if (tipo === "Bifocal") marcadas.add("Bifocales");
-    else if (tipo === "Multifocal") { marcadas.add("Lejos"); marcadas.add("Cerca"); }
-    else if (posicion === "cerca") marcadas.add("Cerca");
-    else if (posicion === "lejos") marcadas.add("Lejos");
-    else detalleIncompleto = true;
-  }
+  const marcadas = new Set(itemsCristal.flatMap(prestacionDelPar));
   const entregado = itemsCristal.length > 0 && itemsCristal.every(item =>
     uno(item.ordenes_trabajo as unknown as OtRel)?.estado === "entregado");
 
@@ -152,7 +142,7 @@ export default async function CertificadoFonasaPage({
       : tieneMultifocal ? "Lentes ópticos según receta médica (lejos y cerca)" : "Lentes ópticos según receta médica";
 
   const fechaCompra = fechaLegible(fechaDocumentos(venta.fecha, pagos, venta.fecha_documentos));
-  const listo = Boolean(paciente?.nombre && rutReembolso(paciente?.rut) && optica?.razon_social && rutReembolso(optica?.rut_empresa) && pares > 0 && filas.length > 0 && totales.sinRespaldo === 0 && !venta.anulada && (marcarAMano || (!detalleIncompleto && marcadas.size > 0)));
+  const { listo } = revision;
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
@@ -207,23 +197,7 @@ export default async function CertificadoFonasaPage({
 
       {!listo && (
         <p className="rounded-2xl bg-amber-100 p-4 text-sm font-medium text-amber-900 print:hidden">
-          Faltan datos para que el certificado sirva:{" "}
-          {[
-            !paciente?.nombre && "el nombre del paciente",
-            !rutReembolso(paciente?.rut) && "un RUT válido del paciente",
-            !optica?.razon_social && "la razón social de la óptica",
-            !rutReembolso(optica?.rut_empresa) && "un RUT válido de la óptica",
-            pares === 0 && "esta venta no tiene cristales",
-            filas.length === 0 && "los pagos de la venta",
-            filas.some(p => p.documento.tipo === "faltaVoucher") && "los números de voucher de los pagos con tarjeta",
-            filas.some(p => p.documento.tipo === "faltaBoleta") && "los folios de boleta de los pagos en efectivo o transferencia",
-            filas.some(p => p.documento.tipo === "revisarMedio") && "el respaldo de los otros medios de pago",
-            venta.anulada && "la venta está anulada",
-            !marcarAMano && (detalleIncompleto || marcadas.size === 0) && "la prestación de cada par en sus órdenes (o elige marcar a mano después de cotejar la receta)",
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          . Completa los datos y coteja los originales antes de entregar.
+          {revision.bloqueo} <Link href={`/ventas/${venta.id}/reembolso`} className="underline">Revisar compra</Link>
         </p>
       )}
 

@@ -35,7 +35,7 @@ export default function SubirDocumento({ pacienteId, soloRecetas, compras }: {
       <fieldset disabled={pendiente} className="space-y-3">
         <label className="block">Tipo de documento
           <select name="tipo" className={campo}>
-            {Object.entries(TIPOS_DOCUMENTO).filter(([tipo]) => !soloRecetas || tipo === "receta").map(([tipo, etiqueta]) =>
+            {Object.entries(TIPOS_DOCUMENTO).filter(([tipo]) => tipo !== "expediente" && (!soloRecetas || tipo === "receta")).map(([tipo, etiqueta]) =>
               <option key={tipo} value={tipo}>{etiqueta}</option>)}
           </select>
         </label>

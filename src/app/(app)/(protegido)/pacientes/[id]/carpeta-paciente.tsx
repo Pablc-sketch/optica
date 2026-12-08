@@ -4,6 +4,9 @@ import { clp } from "@/lib/clp";
 import { CAMPOS_DOCUMENTO, type DocumentoPaciente } from "@/lib/documentos-paciente";
 import { diaEnChile, fechaLegible } from "@/lib/fechas";
 import { respaldosPago } from "@/lib/respaldos-pago";
+import { compraReembolso, consultarOpticaReembolso, consultarVentasReembolso } from "@/lib/consulta-reembolso";
+import { huellaReembolso } from "@/lib/huella-reembolso";
+import { EXPEDIENTE_DESACTUALIZADO } from "@/lib/reembolso-listo";
 import type { Rol } from "@/lib/autorizacion";
 import type { createClient } from "@/lib/supabase/server";
 import SubirDocumento from "./subir-documento";
@@ -21,14 +24,23 @@ export default async function CarpetaPaciente({ supabase, tenantId, pacienteId, 
   rol: Rol;
 }) {
   const comercial = rol === "admin" || rol === "ventas";
-  const [archivos, compras] = await Promise.all([
+  const [archivos, compras, optica] = await Promise.all([
     supabase.from("documentos_paciente").select(CAMPOS_DOCUMENTO).eq("tenant_id", tenantId)
-      .eq("paciente_id", pacienteId).order("creado_en", { ascending: false }),
-    comercial ? supabase.from("ventas").select("id, fecha, total, anulada, boleta_folio, pagos_abonos(id, fecha, medio_pago, monto, numero_voucher, boleta_folio, documentos_paciente(tipo))")
-      .eq("tenant_id", tenantId).eq("paciente_id", pacienteId).order("fecha", { ascending: false }) : null,
+      .eq("paciente_id", pacienteId).order("creado_en", { ascending: false }).order("id", { ascending: false }),
+    comercial ? consultarVentasReembolso(supabase, tenantId).eq("paciente_id", pacienteId).order("fecha", { ascending: false }) : null,
+    comercial ? consultarOpticaReembolso(supabase, tenantId) : null,
   ]);
   const documentos = (archivos.data ?? []) as DocumentoPaciente[];
   const ventas = compras?.data ?? [];
+  const ultimos = new Map<string, DocumentoPaciente>();
+  for (const doc of documentos) {
+    if (doc.tipo === "expediente" && doc.venta_id && !ultimos.has(doc.venta_id)) ultimos.set(doc.venta_id, doc);
+  }
+  const desactualizados = new Set(ventas.flatMap(venta => {
+    const ultimo = ultimos.get(venta.id);
+    return ultimo && (optica?.error || ultimo.huella_reembolso !== huellaReembolso(compraReembolso(venta, optica?.data ?? null)))
+      ? [ultimo.id] : [];
+  }));
   const pagos = ventas.flatMap(venta => respaldosPago(venta.total, venta.pagos_abonos ?? [], venta.boleta_folio).filas
     .map(abono => ({ ...abono, anulada: venta.anulada }))).sort((a, b) => b.fecha.localeCompare(a.fecha));
   const vinculos = ventas.map(venta => ({
@@ -61,7 +73,7 @@ export default async function CarpetaPaciente({ supabase, tenantId, pacienteId, 
             <div className="flex flex-wrap gap-x-4">
               <Link href={`${base}/comprobante`} className="py-2 underline">Comprobante</Link>
               <Link href={`${base}/certificado-fonasa`} className="py-2 underline">Certificado Fonasa</Link>
-              <Link href={`${base}/reembolso`} className="py-2 underline">Reembolso</Link>
+              {!venta.anulada && <Link href={`${base}/reembolso`} className="rounded-lg border px-3 py-2 font-semibold text-brand-dark">Reembolso</Link>}
             </div>
           </li>;
         })}</ul>
@@ -84,7 +96,10 @@ export default async function CarpetaPaciente({ supabase, tenantId, pacienteId, 
       <summary className="cursor-pointer font-semibold">Documentos guardados</summary>
       {archivos.error ? <p role="alert" className="text-sm">No se pudieron cargar los documentos.</p>
         : !documentos.length && <p className="text-sm">Aún no hay archivos guardados.</p>}
-      {documentos.map(doc => <ArchivoPaciente key={doc.id} documento={doc} puedeEliminar={rol === "admin"} />)}
+      {documentos.map(doc => <div key={doc.id}>
+        <ArchivoPaciente documento={doc} puedeEliminar={rol === "admin"} />
+        {desactualizados.has(doc.id) && <p className="mt-1 text-sm font-medium text-amber-900">{EXPEDIENTE_DESACTUALIZADO}</p>}
+      </div>)}
       <SubirDocumento pacienteId={pacienteId} soloRecetas={!comercial} compras={vinculos} />
     </details>
   </section>;

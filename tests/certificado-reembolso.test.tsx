@@ -14,14 +14,17 @@ import Certificado from "../src/app/(app)/(protegido)/ventas/[id]/certificado-fo
 function respuestas({ voucher = "000123", anulada = false, posicion = "cerca", cantidad = 2,
   estado = "listo", ocultarVoucher = false, boletaFolio = null as string | null,
   segundoPar = false, segundaPosicion = "", efectivo = false, folioAbono = null as string | null, saldo = 0 } = {}) {
-  query.single.mockResolvedValueOnce({ data: { id: "venta", fecha: "2026-10-01T12:00:00Z", anulada, total: (efectivo ? 150 : 100) + saldo,
+  const total = (efectivo ? 150 : 100) + saldo;
+  const subtotal = total - (segundoPar ? 20 : 0);
+  const precio = Math.ceil(subtotal / cantidad);
+  query.single.mockResolvedValueOnce({ data: { id: "venta", fecha: "2026-10-01T12:00:00Z", anulada, total,
     ocultar_voucher: ocultarVoucher, boleta_folio: boletaFolio,
     pacientes: { nombre: "Paciente de prueba", rut: "12.345.678-5", fecha_nacimiento: "1950-01-01" },
-    venta_items: [{ cristal_slot: 1, cantidad, ordenes_trabajo: { tipo_lente: "Monofocal", posicion, estado } },
-      ...(segundoPar ? [{ cristal_slot: 2, cantidad: 1, ordenes_trabajo: { tipo_lente_2: "Monofocal", posicion_2: segundaPosicion, estado: "montaje" } }] : [])],
+    venta_items: [{ cristal_slot: 1, cantidad, descripcion: "Cristales", precio_unitario: precio, descuento: precio * cantidad - subtotal, ordenes_trabajo: { tipo_lente: "Monofocal", posicion, estado } },
+      ...(segundoPar ? [{ cristal_slot: 2, cantidad: 1, descripcion: "Cristales", precio_unitario: 20, descuento: 0, ordenes_trabajo: { tipo_lente_2: "Monofocal", posicion_2: segundaPosicion, estado: "montaje" } }] : [])],
     pagos_abonos: [
-      { id: "tarjeta", fecha: "2026-10-15T12:00:00Z", monto: 100, medio_pago: "debito", numero_voucher: voucher },
-      ...(efectivo ? [{ id: "efectivo", fecha: "2026-10-01T12:00:00Z", monto: 50, medio_pago: "efectivo", boleta_folio: folioAbono }] : []),
+      { id: "tarjeta", venta_id: "venta", fecha: "2026-10-15T12:00:00Z", monto: 100, medio_pago: "debito", numero_voucher: voucher },
+      ...(efectivo ? [{ id: "efectivo", venta_id: "venta", fecha: "2026-10-01T12:00:00Z", monto: 50, medio_pago: "efectivo", boleta_folio: folioAbono }] : []),
     ],
   }, error: null });
   query.single.mockResolvedValueOnce({ data: { nombre_comercial: "Prueba", razon_social: "Empresa prueba", rut_empresa: "76.000.000-0" }, error: null });
@@ -97,22 +100,27 @@ describe("certificado fiel a la venta", () => {
     respuestas({ efectivo: true });
     const documento = await html();
     expect(documento).not.toContain("IMPRIMIR_PRUEBA");
-    expect(documento).toContain("los folios de boleta");
+    expect(documento).toContain("Agrega un respaldo a cada pago");
   });
-  it("indica el saldo si los abonos registrados tienen respaldo", async () => {
+  it("indica el saldo y bloquea la impresión aunque los abonos tengan respaldo", async () => {
     respuestas({ saldo: 50 });
     const documento = await html();
     expect(documento).toMatch(/Saldo pendiente:.*?\$50/);
-    expect(documento).toContain("IMPRIMIR_PRUEBA");
+    expect(documento).not.toContain("IMPRIMIR_PRUEBA");
   });
   it("un par completo no encubre la prestación incompleta del segundo", async () => {
     respuestas({ segundoPar: true });
     const documento = await html();
     expect(documento).not.toContain("IMPRIMIR_PRUEBA");
-    expect(documento).toContain("la prestación de cada par");
+    expect(documento).toContain("Completa el tipo de lente");
   });
-  it("conserva la opción explícita de completar la prestación a mano", async () => {
+  it("bloquea la impresión manual si falta la prestación", async () => {
     respuestas({ segundoPar: true });
+    const documento = renderToStaticMarkup(await Certificado({ params: Promise.resolve({ id: "venta" }), searchParams: Promise.resolve({ prestacion: "mano" }) }));
+    expect(documento).not.toContain("IMPRIMIR_PRUEBA");
+  });
+  it("permite marcar a mano cuando todas las prestaciones están registradas", async () => {
+    respuestas({ segundoPar: true, segundaPosicion: "lejos" });
     const documento = renderToStaticMarkup(await Certificado({ params: Promise.resolve({ id: "venta" }), searchParams: Promise.resolve({ prestacion: "mano" }) }));
     expect(documento).toContain("IMPRIMIR_PRUEBA");
     expect(documento).not.toContain("[X]");

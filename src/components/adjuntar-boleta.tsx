@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { enlaceDocumentoPaciente } from "@/lib/actions/documentos-paciente";
 import type { datosExpediente } from "@/lib/actions/expedientes";
 import { MAX_DOCUMENTO } from "@/lib/documentos-paciente";
 import type { AdjuntoExpediente } from "@/lib/pdf-expediente";
 import { subirDocumentoPaciente } from "@/lib/subir-documento-paciente";
+import { EXPEDIENTE_DESACTUALIZADO } from "@/lib/reembolso-listo";
 import ArchivoPaciente from "./archivo-paciente";
 import EnviarExpediente from "./enviar-expediente";
 
@@ -28,23 +30,26 @@ async function leerAdjunto(nombre: string, archivo: Blob): Promise<AdjuntoExpedi
   }
 }
 
-export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children }: {
+export default function AdjuntarBoleta({ ventaId, datos, bloqueo, children }: {
   ventaId: string;
-  datos: NonNullable<Awaited<ReturnType<typeof datosExpediente>>>;
-  deshabilitado?: boolean;
+  datos: NonNullable<NonNullable<Awaited<ReturnType<typeof datosExpediente>>>["expediente"]>;
+  bloqueo: string | null;
   children: ReactNode;
 }) {
   const [adjuntos, setAdjuntos] = useState<AdjuntoExpediente[]>([]);
   const [error, setError] = useState("");
   const [estado, setEstado] = useState("");
   const [ocupado, setOcupado] = useState(false);
-  const bloqueo = useRef(false);
+  const enCurso = useRef(false);
   const contenido = useRef<HTMLDivElement>(null);
   const { guardado } = datos;
+  const bloqueoEnvio = datos.desactualizado ? EXPEDIENTE_DESACTUALIZADO
+    : bloqueo ?? (ocupado ? "Espera a que termine la generación."
+      : !guardado ? "Genera el documento primero." : null);
 
   async function procesar(avance: string, operacion: () => Promise<void>) {
-    if (bloqueo.current) return;
-    bloqueo.current = true;
+    if (enCurso.current) return;
+    enCurso.current = true;
     setOcupado(true);
     setError("");
     setEstado(avance);
@@ -53,7 +58,7 @@ export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children
       setError(err instanceof Error ? err.message : "No se pudo preparar el PDF. Intenta nuevamente.");
       setEstado("");
     } finally {
-      bloqueo.current = false;
+      enCurso.current = false;
       setOcupado(false);
     }
   }
@@ -105,7 +110,7 @@ export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children
       const pdf = new File([new Uint8Array(bytes).buffer], NOMBRE, { type: "application/pdf" });
       if (pdf.size > MAX_DOCUMENTO) throw new Error("El expediente supera 15 MB. Reduce el tamaño de los archivos adjuntos.");
       setEstado("Guardando el expediente…");
-      await subirDocumentoPaciente(pdf, { pacienteId: datos.pacienteId, ventaId, tipo: "expediente" });
+      await subirDocumentoPaciente(pdf, { pacienteId: datos.pacienteId, ventaId, tipo: "expediente", huella: datos.huella });
       const url = URL.createObjectURL(pdf);
       const enlace = document.createElement("a");
       enlace.href = url;
@@ -137,7 +142,7 @@ export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children
 
   return <>
     <section className="space-y-3 rounded-xl border bg-white p-4 print:hidden">
-      <h2 className="font-bold">Expediente de reembolso</h2>
+      <h2 className="font-bold">2. Generar documento</h2>
       {guardado && <ArchivoPaciente documento={guardado} />}
       {datos.adjuntos.length > 0 && <details className="text-sm">
         <summary className="cursor-pointer">{datos.adjuntos.length} boletas o vouchers guardados se incluirán automáticamente</summary>
@@ -147,7 +152,7 @@ export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children
       </details>}
       <label className="block text-sm font-semibold">Adjuntar archivos adicionales (PNG, JPG o PDF)
         <input className="mt-2 block w-full" type="file" accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
-          multiple disabled={ocupado || deshabilitado} onChange={adjuntar} />
+          multiple disabled={ocupado || Boolean(bloqueo)} onChange={adjuntar} />
       </label>
       {adjuntos.map((a, i) => <div key={i} className="flex items-center justify-between gap-2 rounded-lg bg-crema-claro p-2 text-sm">
         <span className="[overflow-wrap:anywhere]">{a.nombre} · {a.paginas} {a.paginas === 1 ? "página" : "páginas"}</span>
@@ -155,13 +160,20 @@ export default function AdjuntarBoleta({ ventaId, datos, deshabilitado, children
       </div>)}
       {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
       {estado && <p role="status" className="text-sm">{estado}</p>}
-      {deshabilitado && <p className="text-sm">Guarda los cambios del reembolso antes de generar el PDF.</p>}
-      <button type="button" disabled={ocupado || deshabilitado} onClick={generar}
+      {bloqueo && <p className="text-sm">{bloqueo}</p>}
+      <button type="button" disabled={ocupado || Boolean(bloqueo)} onClick={generar}
         className="rounded-lg bg-brand px-4 py-3 font-semibold text-white disabled:opacity-50">
         {ocupado ? "Preparando…" : guardado ? "Regenerar documento" : "Generar documento"}
       </button>
-      {guardado && !ocupado && !deshabilitado && <EnviarExpediente key={guardado.id} id={guardado.id}
-        pacienteId={datos.pacienteId} nombre={datos.nombre} telefono={datos.telefono} api={datos.api} />}
+    </section>
+    <section className="space-y-3 rounded-xl border bg-white p-4 print:hidden">
+      <h2 className="font-bold">3. Enviar por WhatsApp</h2>
+      {guardado && !bloqueoEnvio && datos.telefono ? <EnviarExpediente key={guardado.id} id={guardado.id}
+        pacienteId={datos.pacienteId} nombre={datos.nombre} telefono={datos.telefono} api={datos.api} />
+        : <>
+          <p className="text-sm">{bloqueoEnvio ?? <>Completa el <Link className="underline" href={`/pacientes/${datos.pacienteId}`}>teléfono del paciente</Link>.</>}</p>
+          <button type="button" disabled className="rounded-lg border px-3 py-2 text-sm font-semibold opacity-50">Enviar por WhatsApp</button>
+        </>}
     </section>
     <div ref={contenido}>{children}</div>
   </>;
