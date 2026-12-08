@@ -6,6 +6,8 @@ import ConexionSimpleApi from '@/components/conexion-simpleapi';
 import { mercadoPagoConfigurado } from '@/lib/mercadopago-sync';
 import FormularioAgenda from '@/components/formulario-agenda';
 import { cambiarAutomatico, conectarWhatsapp, pausarWhatsapp } from '@/lib/actions/whatsapp';
+import { ycloudActivo } from "@/lib/aviso-entrega-api";
+import { AVISO_CUERPO, AVISO_NOMBRE } from "@/lib/aviso-entrega-template";
 import { whatsappConfigurado } from '@/lib/whatsapp-cloud';
 export default async function Integraciones() {
   const { tenantId, supabase, user } = await exigirRolPagina(['admin']);
@@ -29,7 +31,11 @@ export default async function Integraciones() {
     </section>
     <section className="rounded-2xl bg-white p-5 shadow-sm">
       <h2 className="text-lg font-bold">WhatsApp Business</h2>
-      <p className="mt-1 text-sm text-tinta-suave">{numero ? `${numero.telefono_visible ?? 'Número conectado'} · ${numero.activo ? 'Lentia lee los chats y la IA propone a qué operativo inscribir' : 'en pausa'}` : 'Lentia lee los chats de tu WhatsApp Business (tú sigues respondiendo desde el teléfono) y la IA propone a qué operativo inscribir a cada persona. Lentia nunca envía mensajes.'}</p>
+      <p className="mt-2 text-sm">Conecta el número existente mediante coexistencia para seguir usando la aplicación del teléfono. No elimines ni migres el número.</p>
+      <p className="mt-2 text-sm font-semibold">{ycloudActivo(tenantId) ? 'YCloud configurado' : 'YCloud pendiente de configuración'}</p>
+      <a href="https://www.ycloud.com/console/#/entry/login" target="_blank" rel="noopener noreferrer" className="text-sm underline">Abrir YCloud</a>
+      <details className="mt-3 text-sm"><summary>Plantilla oficial de entrega (Utility, español)</summary><p className="font-mono">{AVISO_NOMBRE}</p><p>{AVISO_CUERPO}</p><p>Debe estar aprobada y tener siete parámetros de cuerpo en ese orden.</p></details>
+      <p className="mt-1 text-sm text-tinta-suave">{numero ? `${numero.telefono_visible ?? 'Número conectado'} · ${numero.activo ? 'Lentia lee los chats y la IA propone a qué operativo inscribir' : 'en pausa'}` : 'Lentia lee los chats de tu WhatsApp Business (tú sigues respondiendo desde el teléfono) y la IA propone a qué operativo inscribir a cada persona. Los avisos de entrega pueden enviarse desde Lentia cuando la API y la plantilla estén activadas.'}</p>
       {numero && <div className="mt-3 flex flex-wrap items-center gap-3"><Link href="/whatsapp" className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white">Abrir bandeja</Link><FormularioAgenda accion={pausarWhatsapp} etiqueta={numero.activo ? 'Pausar' : 'Reanudar'}>
         {!numero.activo && <input type="hidden" name="activo" value="on" />}
       </FormularioAgenda></div>}

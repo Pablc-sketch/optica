@@ -3,6 +3,8 @@
 import RedactorOpticaIA from "@/components/redactor-optica-ia";
 import { useState, useTransition } from "react";
 import { actualizarEntregaOperativo } from "@/lib/actions/operativos";
+import { fechaAviso } from "@/lib/aviso-entrega-template";
+import EnvioMasivoEntrega from "./envio-masivo-entrega";
 import EnviarWhatsapp, { type DestinatarioWsp } from "./enviar-whatsapp";
 
 // "15/10/2026 (jueves)" armado a mano, igual en el servidor y en el
@@ -63,7 +65,7 @@ export default function RecordarEntrega({
     ...d,
     valores: {
       ...d.valores,
-      fecha: guardado.fecha ? fechaConDia(guardado.fecha) : "",
+      fecha: guardado.fecha ? fechaAviso(guardado.fecha) : "",
       hora: guardado.hora,
       lugar: lugarTexto,
     },
@@ -133,6 +135,7 @@ export default function RecordarEntrega({
         Entrega a domicilio: pedir su dirección y horario (sin fecha ni lugar fijo)
       </label>
       {!domicilio && editor}
+      {!domicilio && <EnvioMasivoEntrega operativoId={operativo.id} destinatarios={conDatos} bloqueo={error || bloqueo} />}
       {error && (
         <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-800">
           No se pudieron leer las ventas de este operativo: {error}. Recarga la página; no es que no haya nadie.
@@ -152,7 +155,7 @@ export default function RecordarEntrega({
       bloqueo={bloqueo}
       marcaOptica={destinatarios[0]?.valores.optica}
       titulo="Avisar la entrega"
-      descripcion="Solo a quienes tienen al menos un par LISTO para retirar. Ajusta la fecha y el horario, guarda, y ábrelos uno por uno."
+      descripcion="Solo a quienes tienen al menos un par LISTO para retirar. Ajusta los datos de retiro y guarda. Envía en conjunto por la API o usa el envío manual."
       abierto={abierto}
       arriba={extra}
       asistente={(aplicar) => <RedactorOpticaIA operativoId={operativo.id} bloqueado={sinGuardar}
