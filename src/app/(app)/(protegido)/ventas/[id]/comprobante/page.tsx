@@ -10,7 +10,7 @@ import BotonImprimir from "@/components/boton-imprimir";
 import CopiarParaSII from "@/components/copiar-para-sii";
 import AnularVenta from "../../anular-venta";
 import CompletarVoucher from "@/components/completar-voucher";
-import { requiereVoucher, validarVoucher } from "@/lib/voucher";
+import { requiereBoleta, respaldosPago } from "@/lib/respaldos-pago";
 import { fechaDocumentos } from '@/lib/fecha-documentos';
 
 // Comprobante de venta imprimible (uso interno / respaldo para el cliente).
@@ -30,7 +30,7 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
          pacientes:paciente_id (nombre, rut, fecha_nacimiento),
          venta_items (descripcion, cantidad, precio_unitario, descuento, cristal_slot,
            ordenes_trabajo:ot_id (folio, tipo_lente, tratamiento, posicion, tipo_lente_2, tratamiento_2, posicion_2)),
-         pagos_abonos (id, monto, medio_pago, fecha, numero_voucher)`
+         pagos_abonos (id, monto, medio_pago, fecha, numero_voucher, boleta_folio)`
       )
       .eq("id", id)
       .eq("tenant_id", tenantId)
@@ -61,7 +61,9 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   const respaldos = new Map((respaldoRes.data ?? []).map(p => [p.abono_id, p]));
   const abonado = pagos.reduce((s: number, p: { monto: number }) => s + p.monto, 0);
   const saldo = venta.total - abonado;
-  const sinVoucher = venta.boleta_folio ? [] : pagos.filter((p) => requiereVoucher(p.medio_pago, p.monto) && validarVoucher(p.medio_pago, p.monto, p.numero_voucher).error);
+  const { filas } = respaldosPago(venta.total, pagos, venta.boleta_folio);
+  const sinVoucher = filas.filter(p => p.documento.tipo === "faltaVoucher");
+  const pagosConBoleta = filas.filter(p => requiereBoleta(p.medio_pago));
   const descuentoTotal = items.reduce((suma, item) => suma + (item.descuento ?? 0), 0);
 
   // La relación llega como objeto o arreglo según el shape que infiera
@@ -128,14 +130,19 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         <Link href={`/ventas/${venta.id}/reembolso`} className="mt-2 inline-block font-semibold text-brand-dark underline">Preparar reembolso y cotejar RUT</Link>
       </details>
 
-      {sinVoucher.length > 0 && !venta.anulada && (
-        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 print:hidden">
-          <h2 className="font-semibold">Completa los vouchers antes de imprimir</h2>
-          <p className="text-sm">Falta el número de {sinVoucher.length} pago(s) con tarjeta. Cópialo del comprobante original de la máquina.</p>
-          {sinVoucher.map((p) => <div key={p.id} className="mt-3">
-            <p className="text-sm font-semibold">{fechaLegible(diaEnChile(p.fecha))} · {clp(p.monto)}</p>
+      {!venta.anulada && (sinVoucher.length > 0 || pagosConBoleta.length > 0) && (
+        <section id="pagos-y-documentos" className="rounded-xl border border-tinta-suave/20 p-4 print:hidden">
+          <h2 className="font-semibold">Pagos y documentos</h2>
+          {sinVoucher.map(p => <div key={p.id} className="mt-3">
+            <p className="text-sm font-semibold">{fechaLegible(diaEnChile(p.fecha))} · {clp(p.monto)} · {p.documento.texto}</p>
             <CompletarVoucher abonoId={p.id} />
           </div>)}
+          {pagosConBoleta.map(p => <details key={p.id} className="mt-3" open={p.documento.tipo === "faltaBoleta"}>
+            <summary className="cursor-pointer text-sm font-semibold">
+              {fechaLegible(diaEnChile(p.fecha))} · {clp(p.monto)} · {p.documento.texto}
+            </summary>
+            <CompletarVoucher key={p.boleta_folio ?? ""} abonoId={p.id} folio={p.boleta_folio ?? null} />
+          </details>)}
         </section>
       )}
 
@@ -233,10 +240,11 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         {pagos.length > 0 && (
           <div className="mt-3 border-t border-neutral-200 pt-3 text-sm">
             <p className="mb-1 text-xs font-semibold text-neutral-500">Pagos</p>
-            {pagos.map((p: { id: string; monto: number; medio_pago: string; fecha: string; numero_voucher: string | null }, i: number) => (
+            {pagos.map((p, i) => (
               <p key={i} className="flex justify-between">
                 <span className="capitalize">
                   {fechaLegible(diaEnChile(p.fecha))} · {p.medio_pago}
+                  {p.boleta_folio && <span className="block text-xs normal-case">Boleta N° {p.boleta_folio}</span>}
                   {!venta.ocultar_voucher && p.numero_voucher && <span className="block text-xs normal-case">Operación / voucher: {p.numero_voucher}</span>}
                   {!venta.ocultar_voucher && respaldos.has(p.id) && <span className="block text-xs normal-case">Mercado Pago · voucher cotejado con este abono · {fechaLegible(diaEnChile(respaldos.get(p.id)!.fecha))}</span>}
                 </span>

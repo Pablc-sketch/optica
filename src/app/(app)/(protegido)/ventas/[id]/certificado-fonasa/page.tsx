@@ -4,7 +4,8 @@ import { exigirRolPagina } from "@/lib/autorizacion";
 import { formatearRut } from "@/lib/rut";
 import { diaEnChile, edadEnAnios, fechaLegible } from "@/lib/fechas";
 import BotonImprimir from "@/components/boton-imprimir";
-import { validarVoucher, requiereVoucher } from "@/lib/voucher";
+import { respaldosPago } from "@/lib/respaldos-pago";
+import { clp } from "@/lib/clp";
 import { fechaDocumentos } from "@/lib/fecha-documentos";
 import { rutReembolso } from "@/lib/reembolso";
 
@@ -79,12 +80,12 @@ export default async function CertificadoFonasaPage({
     supabase
       .from("ventas")
       .select(
-        `id, fecha, fecha_documentos, anulada, boleta_folio, boleta_fecha, ocultar_voucher,
+        `id, fecha, fecha_documentos, total, anulada, boleta_folio, boleta_fecha,
          pacientes:paciente_id (nombre, rut, fecha_nacimiento),
          venta_items (
            cristal_slot, cantidad,
            ordenes_trabajo:ot_id (estado, tipo_lente, posicion, tipo_lente_2, posicion_2)
-         ), pagos_abonos (monto, medio_pago, numero_voucher, fecha)`
+         ), pagos_abonos (id, monto, medio_pago, numero_voucher, boleta_folio, fecha)`
       )
       .eq("id", id)
       .eq("tenant_id", tenantId)
@@ -117,8 +118,9 @@ export default async function CertificadoFonasaPage({
   const pares = itemsCristal.reduce((s, i) => s + i.cantidad, 0);
   const cantidadArticulos = pares * 2;
   const pagos = venta.pagos_abonos ?? [];
-  const sinVoucher = !venta.boleta_folio && pagos.some(p => requiereVoucher(p.medio_pago, p.monto) && validarVoucher(p.medio_pago, p.monto, p.numero_voucher).error);
-  const referencias = venta.ocultar_voucher ? [] : [...new Set(pagos.map(p => p.numero_voucher).filter((n): n is string => Boolean(n)))];
+  const { filas, totales } = respaldosPago(venta.total, pagos, venta.boleta_folio);
+  const documentos = filas.filter(p => p.documento.tipo === "voucher" || p.documento.tipo === "boleta")
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   // Qué casillas marcar, según lo que de verdad se vendió en esta venta.
   const marcadas = new Set<string>();
@@ -150,7 +152,7 @@ export default async function CertificadoFonasaPage({
       : tieneMultifocal ? "Lentes ópticos según receta médica (lejos y cerca)" : "Lentes ópticos según receta médica";
 
   const fechaCompra = fechaLegible(fechaDocumentos(venta.fecha, pagos, venta.fecha_documentos));
-  const listo = Boolean(paciente?.nombre && rutReembolso(paciente?.rut) && optica?.razon_social && rutReembolso(optica?.rut_empresa) && pares > 0 && !sinVoucher && !venta.anulada && (marcarAMano || (!detalleIncompleto && marcadas.size > 0)));
+  const listo = Boolean(paciente?.nombre && rutReembolso(paciente?.rut) && optica?.razon_social && rutReembolso(optica?.rut_empresa) && pares > 0 && filas.length > 0 && totales.sinRespaldo === 0 && !venta.anulada && (marcarAMano || (!detalleIncompleto && marcadas.size > 0)));
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
@@ -212,7 +214,10 @@ export default async function CertificadoFonasaPage({
             !optica?.razon_social && "la razón social de la óptica",
             !rutReembolso(optica?.rut_empresa) && "un RUT válido de la óptica",
             pares === 0 && "esta venta no tiene cristales",
-            sinVoucher && "los números de voucher de los pagos con tarjeta",
+            filas.length === 0 && "los pagos de la venta",
+            filas.some(p => p.documento.tipo === "faltaVoucher") && "los números de voucher de los pagos con tarjeta",
+            filas.some(p => p.documento.tipo === "faltaBoleta") && "los folios de boleta de los pagos en efectivo o transferencia",
+            filas.some(p => p.documento.tipo === "revisarMedio") && "el respaldo de los otros medios de pago",
             venta.anulada && "la venta está anulada",
             !marcarAMano && (detalleIncompleto || marcadas.size === 0) && "la prestación de cada par en sus órdenes (o elige marcar a mano después de cotejar la receta)",
           ]
@@ -229,7 +234,7 @@ export default async function CertificadoFonasaPage({
       )}
 
       <p className="rounded-2xl bg-sky-50 p-4 text-sm text-sky-900 print:hidden">
-        Firma y timbra antes de entregar.{" "}
+        Confirma con Fonasa qué fecha cuenta, el plazo y el monto aplicable. Firma y timbra antes de entregar.{" "}
         <Link href={`/ventas/${venta.id}/reembolso`} className="font-semibold underline">Volver al reembolso</Link>
       </p>
 
@@ -250,9 +255,12 @@ export default async function CertificadoFonasaPage({
             valor={cantidadArticulos > 0 ? `${cantidadArticulos} lentes ópticos` : ""}
           />
           <Linea etiqueta="Artículo específico:" valor={articuloEspecifico} />
-          {!venta.ocultar_voucher && <Linea etiqueta="Número(s) de voucher:" valor={referencias.join(", ")} />}
-          <Linea etiqueta="Número de boleta (si corresponde):" valor={venta.boleta_folio || ""} />
-          {venta.boleta_fecha && <Linea etiqueta="Fecha de emisión de boleta:" valor={fechaLegible(venta.boleta_fecha)} />}
+          <div>
+            <p className="font-semibold">Documentos de compra</p>
+            {documentos.map(p => <Linea key={p.id} etiqueta={p.documento.texto} valor={clp(p.monto)} />)}
+          </div>
+          {totales.saldoPendiente > 0 && <Linea etiqueta="Saldo pendiente:" valor={clp(totales.saldoPendiente)} />}
+          {venta.boleta_fecha && <Linea etiqueta="Fecha de emisión de la boleta de la venta:" valor={fechaLegible(venta.boleta_fecha)} />}
         </div>
 
         <div className="mt-8">

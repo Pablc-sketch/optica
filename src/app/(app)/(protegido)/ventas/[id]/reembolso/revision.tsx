@@ -7,6 +7,8 @@ import { fechaDocumentos } from '@/lib/fecha-documentos';
 import { guardarReembolso } from '@/lib/actions/seguros';
 import { formatearRut } from '@/lib/rut';
 import { clp } from '@/lib/clp';
+import { diaEnChile, fechaLegible } from '@/lib/fechas';
+import { respaldosPago } from '@/lib/respaldos-pago';
 import CabeceraPagina from '@/components/cabecera-pagina';
 
 export default function RevisionReembolso({ compra }: { compra: CompraReembolso }) {
@@ -16,6 +18,10 @@ export default function RevisionReembolso({ compra }: { compra: CompraReembolso 
   const [ocupado, iniciar] = useTransition();
   const router = useRouter();
   const pendientes = pendientesCompra(compra);
+  const { filas, totales } = respaldosPago(compra.total, compra.pagos, compra.boleta_folio);
+  const medios: Record<string, string> = {
+    efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito', credito: 'Crédito', otro: 'Otro',
+  };
   const cambios = fecha !== fechaDocumentos(compra.fecha,compra.pagos,compra.fecha_documentos) || entidad !== (compra.reembolso_entidad ?? 'fonasa');
   function guardar(destino?: string) {
     iniciar(async () => {
@@ -51,6 +57,39 @@ export default function RevisionReembolso({ compra }: { compra: CompraReembolso 
         <span role="status" className="text-sm">{mensaje || (cambios ? 'Cambios sin guardar' : 'Datos guardados')}</span>
       </div>
     </form>
+    <section className="min-w-0 space-y-3 rounded-2xl bg-white p-4 shadow-sm">
+      <h2 className="font-semibold">Pagos y documentos</h2>
+      {filas.length ? <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr>{['Fecha', 'Medio', 'Monto', 'Documento'].map(titulo =>
+              <th key={titulo} scope="col" className="px-1 pb-2 font-semibold">{titulo}</th>
+            )}</tr>
+          </thead>
+          <tbody>
+            {filas.map(pago => <tr key={pago.id} className="border-t align-top">
+              <td className="px-1 py-2">{fechaLegible(diaEnChile(pago.fecha))}</td>
+              <td className="px-1 py-2 [overflow-wrap:anywhere]">{medios[pago.medio_pago] ?? pago.medio_pago}</td>
+              <td className="whitespace-nowrap px-1 py-2">{clp(pago.monto)}</td>
+              <td className="px-1 py-2 [overflow-wrap:anywhere]">{pago.documento.texto}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div> : <p className="text-sm">Todavía no hay pagos registrados.</p>}
+      <dl className="grid grid-cols-2 gap-2 text-sm">
+        <div><dt>Con voucher</dt><dd className="font-semibold">{clp(totales.voucher)}</dd></div>
+        <div><dt>Con boleta</dt><dd className="font-semibold">{clp(totales.boleta)}</dd></div>
+        <div><dt>Sin respaldo</dt><dd className="font-semibold">{clp(totales.sinRespaldo)}</dd></div>
+        <div><dt>Saldo pendiente</dt><dd className="font-semibold">{clp(totales.saldoPendiente)}</dd></div>
+      </dl>
+      {!compra.anulada && totales.sinRespaldo > 0 && <div className="flex flex-wrap gap-3 text-sm font-semibold">
+        {filas.some(p => p.documento.tipo === 'faltaVoucher' || p.documento.tipo === 'faltaBoleta') &&
+          <Link href={`/ventas/${compra.id}/comprobante#pagos-y-documentos`} className="underline">Completar vouchers y boletas</Link>}
+        {filas.some(p => p.documento.tipo === 'revisarMedio') &&
+          <Link href={`/ventas/${compra.id}`} className="underline">Revisar medio de pago</Link>}
+      </div>}
+      {entidad === 'fonasa' && <p className="text-sm text-tinta-suave">Confirma con Fonasa qué fecha cuenta, el plazo y el monto aplicable.</p>}
+    </section>
     <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
       <h2 className="font-semibold">Documentos</h2>
       <div className="flex flex-wrap gap-2">

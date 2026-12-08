@@ -90,7 +90,7 @@ export default function EditarDocumentosVenta({
           </label>
           <label className="flex gap-2 text-sm">
             <input type="checkbox" name="ocultar_voucher" defaultChecked={venta.ocultar_voucher} />
-            No mostrar los vouchers en los documentos
+            No mostrar los vouchers en el comprobante detallado
           </label>
           <button disabled={ocupado} className="rounded-lg bg-brand px-4 py-2.5 font-semibold text-white disabled:opacity-60">Guardar</button>
         </form>

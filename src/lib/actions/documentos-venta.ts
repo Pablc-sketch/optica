@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { instanteChile } from "@/lib/fecha-hora-chile";
 import { fechaValidaDocumento } from "@/lib/fecha-documentos";
 import { validarVoucher } from "@/lib/voucher";
+import { requiereBoleta } from "@/lib/respaldos-pago";
 import { validarCambioAbono } from "@/lib/cambio-abono";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +27,7 @@ export async function corregirDocumento(form: FormData) {
     let medio: string | null = null;
     let numeroVoucher: string | null = null;
     if (abono) {
-      const { data: pagos, error } = await supabase.from("pagos_abonos").select("id,medio_pago,monto")
+      const { data: pagos, error } = await supabase.from("pagos_abonos").select("id,medio_pago,monto,boleta_folio")
         .eq("venta_id", id).eq("tenant_id", tenantId);
       const pago = pagos?.find(p => p.id === abono);
       if (error || !pago) throw new Error("Abono no encontrado.");
@@ -39,6 +40,9 @@ export async function corregirDocumento(form: FormData) {
         if (!validado.ok) throw new Error(validado.error);
         monto = validado.monto;
         medio = validado.medio;
+        if (pago.boleta_folio && !requiereBoleta(medio)) {
+          throw new Error("Quita el folio de este abono en el comprobante antes de cambiar su medio de pago.");
+        }
       }
       const voucher = validarVoucher(medio ?? pago.medio_pago, monto ?? pago.monto, form.get("numero_voucher"));
       if (voucher.error) throw new Error(voucher.error);

@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { folioBoletaValido, respaldosPago } from "../src/lib/respaldos-pago";
+
+const efectivo = { fecha: "2026-10-01", monto: 20000, medio_pago: "efectivo", boleta_folio: "00048" };
+const tarjeta = { fecha: "2026-10-15", monto: 30000, medio_pago: "debito", numero_voucher: "00092" };
+
+describe("respaldos por pago", () => {
+  it("muestra el abono en efectivo y el pago posterior con tarjeta", () => {
+    const { filas, totales, pasos } = respaldosPago(50000, [efectivo, tarjeta]);
+    expect(filas.map(p => [p.fecha, p.monto, p.documento.texto])).toEqual([
+      ["2026-10-01", 20000, "Boleta N° 00048"],
+      ["2026-10-15", 30000, "Voucher N° 00092"],
+    ]);
+    expect(totales).toEqual({ voucher: 30000, boleta: 20000, sinRespaldo: 0, saldoPendiente: 0 });
+    expect(pasos).toEqual([]);
+  });
+
+  it("asigna el documento por medio cuando la tarjeta se pagó primero", () => {
+    const { filas } = respaldosPago(50000, [{ ...tarjeta, fecha: efectivo.fecha }, { ...efectivo, fecha: tarjeta.fecha }]);
+    expect(filas.map(p => p.documento.texto)).toEqual(["Voucher N° 00092", "Boleta N° 00048"]);
+  });
+
+  it("usa boleta para transferencia y voucher para crédito", () => {
+    const transferencia = { ...efectivo, medio_pago: "transferencia" };
+    const credito = { ...tarjeta, medio_pago: "credito" };
+    expect(respaldosPago(50000, [transferencia, credito]).filas.map(p => p.documento.tipo)).toEqual(["boleta", "voucher"]);
+    const sinBoleta = respaldosPago(50000, [{ ...transferencia, boleta_folio: null }, credito]);
+    expect(sinBoleta.filas[0].documento.texto).toBe("Falta emitir/anotar la boleta");
+    expect(sinBoleta.pasos).toContain("Emite la boleta electrónica si falta y anota su folio.");
+  });
+
+  it("conserva una fila por pago de tarjeta", () => {
+    const { filas, totales } = respaldosPago(60000, [tarjeta, { ...tarjeta, medio_pago: "credito", numero_voucher: "CR-0093" }]);
+    expect(filas.map(p => p.documento.texto)).toEqual(["Voucher N° 00092", "Voucher N° CR-0093"]);
+    expect(totales.voucher).toBe(60000);
+  });
+
+  it("usa la boleta de la venta para efectivo sin folio propio y prioriza el folio del abono", () => {
+    const { filas } = respaldosPago(40000, [efectivo, { ...efectivo, boleta_folio: null }], "51");
+    expect(filas.map(p => p.documento.texto)).toEqual(["Boleta N° 00048", "Boleta N° 51"]);
+  });
+
+  it("pide el voucher de la tarjeta aunque la venta tenga boleta", () => {
+    const { filas, totales, pasos } = respaldosPago(50000, [
+      { ...efectivo, boleta_folio: null }, { ...tarjeta, numero_voucher: null },
+    ], "51");
+    expect(filas[1].documento.texto).toBe("Falta el N° de voucher");
+    expect(totales).toEqual({ voucher: 0, boleta: 20000, sinRespaldo: 30000, saldoPendiente: 0 });
+    expect(pasos).toEqual(["Copia el número de cada voucher desde el original."]);
+  });
+
+  it("distingue el saldo pendiente de un pago sin respaldo e ignora montos no positivos", () => {
+    const { filas, totales, pasos } = respaldosPago(50000, [efectivo, { ...tarjeta, monto: 0 }, { ...tarjeta, monto: -1 }]);
+    expect(filas).toHaveLength(1);
+    expect(totales).toEqual({ voucher: 0, boleta: 20000, sinRespaldo: 0, saldoPendiente: 30000 });
+    expect(pasos.join(" ")).toContain("Hay saldo pendiente");
+  });
+
+  it("pide revisar un medio desconocido", () => {
+    const { filas, totales } = respaldosPago(20000, [{ ...efectivo, medio_pago: "otro" }], "51");
+    expect(filas[0].documento.tipo).toBe("revisarMedio");
+    expect(totales.sinRespaldo).toBe(20000);
+  });
+
+  it("acepta solo folios de hasta 20 dígitos y conserva los ceros", () => {
+    expect(folioBoletaValido("0001")).toBe(true);
+    expect(folioBoletaValido("1".repeat(20))).toBe(true);
+    for (const valor of ["", "12-A", "1".repeat(21), 123]) expect(folioBoletaValido(valor)).toBe(false);
+  });
+});

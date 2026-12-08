@@ -13,6 +13,12 @@ En Seguros, busca al paciente por nombre o RUT y abre **Preparar reembolso** en 
 3. Reúne el documento tributario que corresponda al modelo de emisión, receta y antecedentes de la entidad. El certificado de compra complementa el detalle; no sustituye por sí solo la documentación tributaria ni acredita cobertura. No presupongas que una cuenta de Mercado Pago nueva rectifica cobros históricos.
 4. Revisa la respuesta escrita si hubo rechazo. Adjunta los antecedentes que subsanen cada observación. Conserva la revisión con su fecha y confirma los requisitos vigentes antes de presentar.
 
+## Pagos mixtos
+
+En **Pagos y documentos**, revisa cada abono por fecha, medio y monto. Para tarjeta de débito o crédito, copia el número del voucher del POS, que tiene validez como boleta electrónica. Para efectivo y transferencia, emite boleta electrónica y anota el folio en el abono. Si el abono carece de folio propio, Lentia muestra el folio registrado en la venta para ese pago. Coteja los montos con los originales. [SII sobre boleta electrónica y voucher](https://www.sii.cl/destacados/boleta_electronica_voucher/index.html).
+
+Antes de presentar, confirma con Fonasa qué fecha cuenta, el plazo y el monto aplicable.
+
 ## Por entidad
 
 - Banmédica: su [guía de boletas](https://www.banmedica.cl/guia-de-boletas/) identifica información del beneficiario, prestador y prestaciones, y contempla respaldos de datos faltantes. El comprobante detallado de Lentia sirve para aportar información de la compra, sujeto a revisión de la entidad. No se promete que sea suficiente por sí solo.
@@ -35,4 +41,4 @@ Si el sistema e-Boleta dice que no hay un emisor registrado, la [respuesta del S
 
 ## Alcance técnico y privacidad
 
-La nueva pantalla consulta solo la venta solicitada y la óptica de la sesión, con roles administrador/ventas, suscripción y RLS. No contiene pacientes reales en el código ni envía documentos a terceros. No cambia tablas ni pagos históricos. No emite DTE, presenta solicitudes ni modifica declaraciones tributarias. El PDF de revisión contiene datos personales: conservar y compartir por los canales autorizados de la óptica.
+La nueva pantalla consulta solo la venta solicitada y la óptica de la sesión, con roles administrador/ventas, suscripción y RLS. No contiene pacientes reales en el código ni envía documentos a terceros. El folio por abono se guarda sin modificar el monto ni la fecha del pago. No emite DTE, presenta solicitudes ni modifica declaraciones tributarias. El PDF de revisión contiene datos personales: conservar y compartir por los canales autorizados de la óptica.
