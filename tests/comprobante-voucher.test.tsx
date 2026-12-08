@@ -38,6 +38,7 @@ describe("respaldo del comprobante", () => {
     expect(documento).toContain("IMPRIMIR_PRUEBA");
     expect(documento).toContain("Voucher en papel (corchetear)");
     expect(documento).toContain('data-pdf-ready="si"');
+    if (!ocultar) expect(documento).toMatch(/Voucher N° <span[^>]*aria-label="en blanco"/);
   });
   it("oculta la referencia válida sin afectar la preparación del documento", async () => {
     respuestas({ ocultar: true });
