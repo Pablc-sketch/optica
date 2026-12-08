@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { exigirRolPagina } from "@/lib/autorizacion";
+import CarpetaPaciente from "./carpeta-paciente";
 import { actualizarFichaClinica } from "@/lib/actions/pacientes";
 import { hoyEnChile } from "@/lib/fechas";
 import DatosPaciente from "../datos-paciente";
@@ -25,12 +26,13 @@ function fmtDioptria(v: number | null): string {
 export default async function FichaPaciente({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ op?: string }> }) {
   const { id } = await params;
   const { op } = await searchParams;
-  const supabase = await createClient();
+  const { supabase, tenantId, rol, user } = await exigirRolPagina(["admin", "ventas", "clinico"]);
 
   const { data: paciente } = await supabase
     .from("pacientes")
     .select("*")
     .eq("id", id)
+    .eq("tenant_id", tenantId)
     .single();
   if (!paciente) notFound();
 
@@ -42,11 +44,12 @@ export default async function FichaPaciente({ params, searchParams }: { params: 
     paciente.usa_lentes_contacto && "Usa lentes de contacto",
   ].filter(Boolean) as string[];
 
-  const [{ data: recetas }, { data: operativos }, cotizar, { data: rol }, { data: { user } }] = await Promise.all([
+  const [{ data: recetas }, { data: operativos }, cotizar] = await Promise.all([
     supabase
       .from("recetas")
       .select("*")
       .eq("paciente_id", id)
+      .eq("tenant_id", tenantId)
       .order("fecha", { ascending: false })
       .order("created_at", { ascending: false }),
     // Planificados/realizados primero (el más reciente arriba): es lo que
@@ -61,8 +64,6 @@ export default async function FichaPaciente({ params, searchParams }: { params: 
     // vendedora, y el precio que se le dice al paciente en el box sea el
     // mismo que después se le cobra.
     cargarCatalogoParaCotizar(supabase),
-    supabase.rpc("jwt_rol"),
-    supabase.auth.getUser(),
   ]);
   const puedeVender = rol === "admin" || rol === "ventas";
   const operativoInicial = operativos?.find(o => o.id === op)?.id;
@@ -85,6 +86,8 @@ export default async function FichaPaciente({ params, searchParams }: { params: 
           ))}
         </div>
       )}
+
+      <CarpetaPaciente supabase={supabase} tenantId={tenantId} pacienteId={id} recetas={recetas ?? []} rol={rol} />
 
       <EditarPaciente
         paciente={{

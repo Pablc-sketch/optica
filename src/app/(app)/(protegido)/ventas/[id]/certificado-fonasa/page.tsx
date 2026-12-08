@@ -85,7 +85,7 @@ export default async function CertificadoFonasaPage({
          venta_items (
            cristal_slot, cantidad,
            ordenes_trabajo:ot_id (estado, tipo_lente, posicion, tipo_lente_2, posicion_2)
-         ), pagos_abonos (id, monto, medio_pago, numero_voucher, boleta_folio, fecha)`
+         ), pagos_abonos (id, monto, medio_pago, numero_voucher, boleta_folio, fecha, documentos_paciente(tipo))`
       )
       .eq("id", id)
       .eq("tenant_id", tenantId)
@@ -119,7 +119,7 @@ export default async function CertificadoFonasaPage({
   const cantidadArticulos = pares * 2;
   const pagos = venta.pagos_abonos ?? [];
   const { filas, boletaVenta, totales } = respaldosPago(venta.total, pagos, venta.boleta_folio);
-  const documentos = filas.filter(p => p.documento.tipo === "boleta" || (!venta.ocultar_voucher && p.documento.tipo === "voucher"))
+  const documentos = filas.filter(p => p.documento.adjunto || p.documento.tipo === "boleta" || (!venta.ocultar_voucher && p.documento.tipo === "voucher"))
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   // Qué casillas marcar, según lo que de verdad se vendió en esta venta.
@@ -257,9 +257,9 @@ export default async function CertificadoFonasaPage({
           <Linea etiqueta="Artículo específico:" valor={articuloEspecifico} />
           <div>
             <p className="font-semibold">Documentos de compra</p>
-            {boletaVenta
-              ? <Linea etiqueta={`Boleta N° ${boletaVenta.folio}`} valor={clp(boletaVenta.monto)} />
-              : documentos.map(p => <Linea key={p.id} etiqueta={p.documento.texto} valor={clp(p.monto)} />)}
+            {boletaVenta && <Linea etiqueta={`Boleta N° ${boletaVenta.folio}`} valor={clp(boletaVenta.monto)} />}
+            {documentos.filter(p => !boletaVenta || p.documento.adjunto).map(p =>
+              <Linea key={p.id} etiqueta={p.documento.adjunto ? "Documento adjunto" : p.documento.texto} valor={clp(p.monto)} />)}
           </div>
           {totales.saldoPendiente > 0 && <Linea etiqueta="Saldo pendiente:" valor={clp(totales.saldoPendiente)} />}
           {venta.boleta_fecha && <Linea etiqueta="Fecha de emisión de la boleta de la venta:" valor={fechaLegible(venta.boleta_fecha)} />}

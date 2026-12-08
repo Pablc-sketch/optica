@@ -30,7 +30,7 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
          pacientes:paciente_id (nombre, rut, fecha_nacimiento),
          venta_items (descripcion, cantidad, precio_unitario, descuento, cristal_slot,
            ordenes_trabajo:ot_id (folio, tipo_lente, tratamiento, posicion, tipo_lente_2, tratamiento_2, posicion_2)),
-         pagos_abonos (id, monto, medio_pago, fecha, numero_voucher, boleta_folio)`
+         pagos_abonos (id, monto, medio_pago, fecha, numero_voucher, boleta_folio, documentos_paciente(tipo))`
       )
       .eq("id", id)
       .eq("tenant_id", tenantId)
@@ -61,7 +61,8 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
   const respaldos = new Map((respaldoRes.data ?? []).map(p => [p.abono_id, p]));
   const abonado = pagos.reduce((s: number, p: { monto: number }) => s + p.monto, 0);
   const saldo = venta.total - abonado;
-  const { filas, boletaVenta } = respaldosPago(venta.total, pagos, venta.boleta_folio);
+  const { filas, boletaVenta, totales } = respaldosPago(venta.total, pagos, venta.boleta_folio);
+  const listo = totales.sinRespaldo === 0;
   const sinVoucher = filas.filter(p => p.documento.tipo === "faltaVoucher");
   const pagosConBoleta = filas.filter(p => requiereBoleta(p.medio_pago));
   const descuentoTotal = items.reduce((suma, item) => suma + (item.descuento ?? 0), 0);
@@ -103,7 +104,7 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         <div className="flex flex-wrap items-center gap-2">
           <Link href={`/ventas/${venta.id}/reembolso`} className="rounded-lg border p-2 text-sm">Reembolso · cambiar fecha</Link>
           <CopiarParaSII texto={textoSII} /><Link href={`/ventas/${venta.id}/expediente`} className="rounded-lg border p-2 text-sm">Preparar PDF</Link>
-          {sinVoucher.length === 0 && <BotonImprimir />}
+          {listo && <BotonImprimir />}
           {!venta.anulada && puedeFonasa && (
             <Link
               href={`/ventas/${venta.id}/certificado-fonasa`}
@@ -152,8 +153,8 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         </p>
       )}
 
-      {sinVoucher.length > 0 && !venta.anulada && <p className="hidden print:block">Comprobante pendiente: completa los números de voucher de los pagos con tarjeta antes de imprimir.</p>}
-      <div data-pdf-page="comprobante" data-pdf-ready={sinVoucher.length === 0 && !venta.anulada ? "si" : "no"} className={`relative rounded-2xl bg-white p-6 text-neutral-900 shadow-sm print:rounded-none print:p-0 print:shadow-none ${sinVoucher.length > 0 && !venta.anulada ? "print:hidden" : ""}`}>
+      {!listo && !venta.anulada && <p className="hidden print:block">Comprobante pendiente: completa el respaldo de los abonos antes de imprimir.</p>}
+      <div data-pdf-page="comprobante" data-pdf-ready={listo && !venta.anulada ? "si" : "no"} className={`relative rounded-2xl bg-white p-6 text-neutral-900 shadow-sm print:rounded-none print:p-0 print:shadow-none ${!listo && !venta.anulada ? "print:hidden" : ""}`}>
         {venta.anulada && (
           <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-6xl font-black text-neutral-300/60 select-none">
             ANULADA
@@ -240,10 +241,11 @@ export default async function ComprobantePage({ params }: { params: Promise<{ id
         {pagos.length > 0 && (
           <div className="mt-3 border-t border-neutral-200 pt-3 text-sm">
             <p className="mb-1 text-xs font-semibold text-neutral-500">Pagos</p>
-            {pagos.map((p, i) => (
-              <p key={i} className="flex justify-between">
+            {filas.map(p => (
+              <p key={p.id} className="flex justify-between">
                 <span className="capitalize">
                   {fechaLegible(diaEnChile(p.fecha))} · {p.medio_pago}
+                  {p.documento.adjunto && <span className="block text-xs normal-case">{p.documento.texto}</span>}
                   {!boletaVenta && p.boleta_folio && <span className="block text-xs normal-case">Boleta N° {p.boleta_folio}</span>}
                   {!boletaVenta && !venta.ocultar_voucher && p.numero_voucher && <span className="block text-xs normal-case">Operación / voucher: {p.numero_voucher}</span>}
                   {!boletaVenta && !venta.ocultar_voucher && respaldos.has(p.id) && <span className="block text-xs normal-case">Mercado Pago · voucher cotejado con este abono · {fechaLegible(diaEnChile(respaldos.get(p.id)!.fecha))}</span>}

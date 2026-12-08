@@ -1,11 +1,14 @@
 import { requiereVoucher, validarVoucher } from "./voucher";
 
+export type AdjuntoPago = { tipo: string };
+
 type Pago = {
   fecha: string;
   monto: number;
   medio_pago: string;
   numero_voucher?: string | null;
   boleta_folio?: string | null;
+  documentos_paciente?: readonly AdjuntoPago[] | null;
 };
 
 export function requiereBoleta(medio: string): boolean {
@@ -25,8 +28,13 @@ function documentoPago(pago: Pago, folioVenta?: string) {
     if (numero) return { tipo: "voucher" as const, texto: `Voucher N° ${numero}` };
   }
 
-  const folio = (usaFolioPorAbono ? pago.boleta_folio?.trim() : undefined) || folioVenta;
+  const folio = usaFolioPorAbono ? pago.boleta_folio?.trim() : undefined;
   if (folio) return { tipo: "boleta" as const, texto: `Boleta N° ${folio}` };
+  const adjunto = pago.documentos_paciente?.find(doc => doc.tipo === (esTarjeta ? "voucher" : "boleta"))
+    ?? pago.documentos_paciente?.find(doc => doc.tipo === "voucher" || doc.tipo === "boleta");
+  if (adjunto?.tipo === "voucher") return { tipo: "voucher" as const, texto: "Voucher adjunto", adjunto: true };
+  if (adjunto?.tipo === "boleta") return { tipo: "boleta" as const, texto: "Boleta adjunta", adjunto: true };
+  if (folioVenta) return { tipo: "boleta" as const, texto: `Boleta N° ${folioVenta}` };
   if (esTarjeta) return { tipo: "faltaVoucher" as const, texto: "Falta el N° de voucher" };
   if (usaFolioPorAbono) return { tipo: "faltaBoleta" as const, texto: "Falta emitir/anotar la boleta" };
   return { tipo: "revisarMedio" as const, texto: "Revisa el medio de pago y su respaldo" };

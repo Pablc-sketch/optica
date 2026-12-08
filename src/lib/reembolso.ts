@@ -1,13 +1,13 @@
-import { respaldosPago } from "./respaldos-pago";
+import { respaldosPago, type AdjuntoPago } from "./respaldos-pago";
 
-export type PagoReembolso = { id: string; fecha: string; monto: number; medio_pago: string; numero_voucher: string | null; boleta_folio?: string | null };
+export type PagoReembolso = { id: string; fecha: string; monto: number; medio_pago: string; numero_voucher: string | null; boleta_folio?: string | null; documentos_paciente?: AdjuntoPago[] | null };
 export type ItemReembolso = { descripcion: string; cantidad: number; precio_unitario: number; descuento: number };
 export type CompraReembolso = {
   id: string; fecha: string; total: number; anulada: boolean;
   boleta_folio?: string | null;
   fecha_documentos?: string | null;
   reembolso_entidad?: keyof typeof GUIAS_REEMBOLSO;
-  paciente: { nombre: string; rut: string | null } | null;
+  paciente: { id?: string; nombre: string; rut: string | null } | null;
   optica: { nombre_comercial: string; razon_social: string | null; rut_empresa: string | null } | null;
   items: ItemReembolso[]; pagos: PagoReembolso[];
 };

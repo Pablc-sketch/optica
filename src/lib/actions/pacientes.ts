@@ -81,9 +81,10 @@ export async function eliminarPaciente(formData: FormData) {
   const { supabase } = await tenantDelUsuario();
   const pacienteId = String(formData.get("paciente_id"));
 
-  const [{ data: ventaReal }, { data: otReal }] = await Promise.all([
+  const [{ data: ventaReal }, { data: otReal }, documentos] = await Promise.all([
     supabase.from("ventas").select("id").eq("paciente_id", pacienteId).eq("anulada", false).limit(1),
     supabase.from("ordenes_trabajo").select("id").eq("paciente_id", pacienteId).neq("estado", "cancelado").limit(1),
+    supabase.from("documentos_paciente").select("id").eq("paciente_id", pacienteId).limit(1),
   ]);
   if ((ventaReal?.length ?? 0) > 0 || (otReal?.length ?? 0) > 0) {
     return {
@@ -92,6 +93,10 @@ export async function eliminarPaciente(formData: FormData) {
         "No se puede eliminar: este paciente tiene ventas u órdenes de trabajo reales registradas (no anuladas). Son comprobantes y garantías que hay que conservar.",
     };
   }
+
+  if (documentos.error || documentos.data.length) return {
+    ok: false as const, error: "Revisa los documentos de la carpeta. Un administrador debe retirarlos antes de eliminar al paciente.",
+  };
 
   // Solo queda historial anulado/cancelado (pruebas, errores, ventas que se
   // arrepintieron): se borra para que no bloquee al paciente.
