@@ -5,6 +5,9 @@ import { revalidatePath } from "next/cache";
 import { requerirPerfil, SinPermiso } from "@/lib/autorizacion";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPOS_DOCUMENTO, MAX_DOCUMENTO, TIPOS_DOCUMENTO, type DocumentoPaciente } from "@/lib/documentos-paciente";
+import { consultarCompraReembolso } from "@/lib/consulta-reembolso";
+import { huellaReembolso } from "@/lib/huella-reembolso";
+import { EXPEDIENTE_DESACTUALIZADO, revisarReembolso } from "@/lib/reembolso-listo";
 import { tipoAdjunto } from "@/lib/pdf-expediente";
 
 const BUCKET = "documentos-pacientes";
@@ -30,6 +33,7 @@ type DatosCarga = {
   tipo: string;
   nombre: string;
   bytes: number;
+  huella?: string;
 };
 
 async function verificarCarga(datos: DatosCarga) {
@@ -51,13 +55,28 @@ async function verificarCarga(datos: DatosCarga) {
     if (!abono.data || (ventaId && ventaId !== abono.data.venta_id)) throw new ErrorCarga("El abono no corresponde a la compra.");
     ventaId = abono.data.venta_id;
   }
-  if (ventaId) {
+  if (tipo === "expediente") {
+    if (!ventaId || abonoId || !datos.huella) throw new ErrorCarga("Genera el expediente desde Reembolso.");
+    await verificarExpediente(perfil, ventaId, pacienteId, datos.huella);
+  } else if (ventaId) {
     const venta = await supabase.from("ventas").select("id, anulada").eq("tenant_id", tenantId)
       .eq("id", ventaId).eq("paciente_id", pacienteId).maybeSingle();
-    if (!venta.data || (tipo === "expediente" && venta.data.anulada)) throw new ErrorCarga("Compra no disponible para este paciente.");
+    if (!venta.data) throw new ErrorCarga("Compra no disponible para este paciente.");
   }
-  if (tipo === "expediente" && (!ventaId || abonoId)) throw new ErrorCarga("Vincula el expediente a una compra vigente.");
   return { ...perfil, ventaId };
+}
+
+async function verificarExpediente(
+  { supabase, tenantId }: Awaited<ReturnType<typeof requerirPerfil>>,
+  ventaId: string, pacienteId: string, huella: string,
+) {
+  const compra = await consultarCompraReembolso(supabase, tenantId, ventaId);
+  if (!compra || compra.paciente_id !== pacienteId) throw new ErrorCarga("Compra no disponible para este paciente.");
+  const { bloqueo } = revisarReembolso(compra);
+  if (bloqueo) throw new ErrorCarga(bloqueo);
+  const actual = huellaReembolso(compra);
+  if (actual !== huella) throw new ErrorCarga(EXPEDIENTE_DESACTUALIZADO);
+  return actual;
 }
 
 function rutaTemporal(tenantId: string, pacienteId: string, usuarioId: string, id: string) {
@@ -75,7 +94,8 @@ async function prepararCarga(datos: DatosCarga) {
 
 async function finalizarCarga(id: string, datos: DatosCarga): Promise<DocumentoPaciente> {
   if (!UUID.test(id)) throw new ErrorCarga("Carga no válida.");
-  const { tenantId, user, ventaId } = await verificarCarga(datos);
+  const perfil = await verificarCarga(datos);
+  const { tenantId, user, ventaId } = perfil;
   const { pacienteId, abonoId, tipo } = datos;
   const db = createAdminClient();
   const consulta = () => db.from("documentos_paciente").select(CAMPOS_DOCUMENTO)
@@ -105,9 +125,18 @@ async function finalizarCarga(id: string, datos: DatosCarga): Promise<DocumentoP
       if (guardado.data) return guardado.data as DocumentoPaciente;
       throw new ErrorCarga("No se pudo guardar el archivo. Vuelve a intentar la carga.");
     }
+    let huellaActual: string | null = null;
+    try {
+      if (tipo === "expediente" && ventaId && datos.huella) {
+        huellaActual = await verificarExpediente(perfil, ventaId, pacienteId, datos.huella);
+      }
+    } catch (error) {
+      await bucket.remove([ruta]);
+      throw error;
+    }
     const registro = await db.from("documentos_paciente").insert({
       id, tenant_id: tenantId, paciente_id: pacienteId, venta_id: ventaId || null, abono_id: abonoId || null,
-      tipo, nombre, ruta, bytes: archivo.size, creado_por: user.id,
+      tipo, nombre, ruta, bytes: archivo.size, creado_por: user.id, huella_reembolso: huellaActual,
     }).select(CAMPOS_DOCUMENTO).single();
     if (registro.error) {
       const guardado = await consulta();

@@ -4,6 +4,9 @@ import { createHash } from "node:crypto";
 import { requerirPerfil, SinPermiso } from "@/lib/autorizacion";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarPlantillaApi, ycloudActivo } from "@/lib/aviso-entrega-api";
+import { consultarCompraReembolso } from "@/lib/consulta-reembolso";
+import { huellaReembolso } from "@/lib/huella-reembolso";
+import { EXPEDIENTE_DESACTUALIZADO, pagosDeCompra, revisarReembolso } from "@/lib/reembolso-listo";
 import { telefonoParaWhatsapp } from "@/lib/formato";
 import { CAMPOS_DOCUMENTO, type DocumentoPaciente } from "@/lib/documentos-paciente";
 
@@ -24,73 +27,91 @@ async function configuracionApi(tenantId: string) {
 }
 
 export async function datosExpediente(ventaId: string) {
-  const perfil = await requerirPerfil({ roles: [...ROLES] });
-  const { supabase, tenantId } = perfil;
-  if (!UUID.test(ventaId)) return null;
-  const { data: venta, error } = await supabase.from("ventas")
-    .select("paciente_id, anulada, reembolso_entidad, pagos_abonos(id)")
-    .eq("tenant_id", tenantId).eq("id", ventaId).maybeSingle();
-  if (error) throw new Error("No se pudo cargar la compra.");
-  if (!venta?.paciente_id || venta.anulada) return null;
-  const { paciente_id: pacienteId, pagos_abonos: abonos } = venta;
-  const documentos = supabase.from("documentos_paciente").select(CAMPOS_DOCUMENTO)
-    .eq("tenant_id", tenantId).eq("paciente_id", pacienteId).in("tipo", ["expediente", "boleta", "voucher"])
-    .order("creado_en", { ascending: false }).order("id", { ascending: false });
-  const ids = (abonos ?? []).map(p => p.id);
-  const [paciente, archivos, api] = await Promise.all([
-    supabase.from("pacientes").select("nombre, telefono").eq("tenant_id", tenantId).eq("id", pacienteId).maybeSingle(),
-    ids.length ? documentos.or(`venta_id.eq.${ventaId},abono_id.in.(${ids.join(",")})`) : documentos.eq("venta_id", ventaId),
+  const { supabase, tenantId } = await requerirPerfil({ roles: [...ROLES] });
+  const compra = await consultarCompraReembolso(supabase, tenantId, ventaId);
+  if (!compra) return null;
+  const revision = revisarReembolso(compra);
+  const { paciente_id: pacienteId, paciente } = compra;
+  if (compra.anulada || !pacienteId || !paciente) return { compra, revision, expediente: null };
+  const [ultimo, api] = await Promise.all([
+    supabase.from("documentos_paciente").select(CAMPOS_DOCUMENTO)
+      .eq("tenant_id", tenantId).eq("paciente_id", pacienteId).eq("venta_id", ventaId).eq("tipo", "expediente")
+      .order("creado_en", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
     configuracionApi(tenantId),
   ]);
-  if (paciente.error || archivos.error) throw new Error("No se pudieron cargar los documentos guardados.");
-  if (!paciente.data) return null;
-  const docs = (archivos.data ?? []) as DocumentoPaciente[];
-  return {
-    pacienteId, nombre: paciente.data.nombre as string,
-    telefono: telefonoParaWhatsapp(paciente.data.telefono),
+  if (ultimo.error) throw new Error("No se pudo cargar el expediente guardado.");
+  const guardado = ultimo.data as DocumentoPaciente | null;
+  const huella = huellaReembolso(compra);
+  const adjuntos = new Map<string, { id: string; nombre: string }>();
+  for (const doc of [...(compra.documentos_paciente ?? []), ...pagosDeCompra(compra).flatMap(p => p.documentos_paciente ?? [])]) {
+    if (doc.id && doc.nombre && (doc.tipo === "boleta" || doc.tipo === "voucher")) {
+      adjuntos.set(doc.id, { id: doc.id, nombre: doc.nombre });
+    }
+  }
+  return { compra, revision, expediente: {
+    pacienteId, nombre: paciente.nombre,
+    telefono: telefonoParaWhatsapp(paciente.telefono),
     api: Boolean(api),
-    fonasa: venta.reembolso_entidad === "fonasa",
-    guardado: docs.find(d => d.tipo === "expediente" && d.venta_id === ventaId) ?? null,
-    adjuntos: docs.filter(d => d.tipo === "boleta" || d.tipo === "voucher"),
-  };
+    fonasa: compra.reembolso_entidad === "fonasa",
+    guardado, huella,
+    desactualizado: Boolean(guardado && guardado.huella_reembolso !== huella),
+    adjuntos: [...adjuntos.values()],
+  } };
 }
+
+class EnvioBloqueado extends Error {}
 
 async function contextoEnvio(id: string, telefonoConfirmado: string) {
   const perfil = await requerirPerfil({ roles: [...ROLES], suscripcion: true });
   const { supabase, tenantId } = perfil;
   if (!UUID.test(id)) throw new Error("Expediente no válido.");
-  const { data: doc } = await supabase.from("documentos_paciente").select("ruta, nombre, paciente_id, venta_id")
+  const { data: doc } = await supabase.from("documentos_paciente").select("ruta, nombre, paciente_id, venta_id, huella_reembolso")
     .eq("tenant_id", tenantId).eq("id", id).eq("tipo", "expediente").maybeSingle();
-  if (!doc?.venta_id) throw new Error("No se encontró un expediente asociado a una compra.");
-  const [paciente, venta] = await Promise.all([
-    supabase.from("pacientes").select("nombre, telefono").eq("tenant_id", tenantId).eq("id", doc.paciente_id).maybeSingle(),
-    supabase.from("ventas").select("id").eq("tenant_id", tenantId).eq("id", doc.venta_id)
-      .eq("paciente_id", doc.paciente_id).eq("anulada", false).maybeSingle(),
-  ]);
-  if (!venta.data || !paciente.data) throw new Error("La compra o el paciente ya no están disponibles.");
-  const telefono = telefonoParaWhatsapp(paciente.data.telefono);
-  if (!telefono || telefono !== telefonoConfirmado) throw new Error("El teléfono cambió. Revisa la ficha y recarga la página.");
-  return { tenantId, api: await configuracionApi(tenantId), doc, telefono, nombre: String(paciente.data.nombre).replace(/\s+/g, " ").trim() };
+  if (!doc?.venta_id) throw new EnvioBloqueado("No se encontró un expediente asociado a una compra.");
+  const compra = await consultarCompraReembolso(supabase, tenantId, doc.venta_id);
+  if (!compra?.paciente || compra.paciente_id !== doc.paciente_id) {
+    throw new EnvioBloqueado("La compra o el paciente ya no están disponibles.");
+  }
+  const revision = revisarReembolso(compra);
+  if (compra.anulada) throw new EnvioBloqueado(revision.bloqueo!);
+  if (doc.huella_reembolso !== huellaReembolso(compra)) throw new EnvioBloqueado(EXPEDIENTE_DESACTUALIZADO);
+  if (revision.bloqueo) throw new EnvioBloqueado(revision.bloqueo);
+  const telefono = telefonoParaWhatsapp(compra.paciente.telefono);
+  if (!telefono || telefono !== telefonoConfirmado) throw new EnvioBloqueado("Revisa el teléfono del paciente y recarga la página.");
+  return { tenantId, doc, telefono, nombre: compra.paciente.nombre.replace(/\s+/g, " ").trim() };
+}
+
+export async function prepararArchivoExpediente(id: string, telefonoConfirmado: string, firmar: boolean) {
+  try {
+    const { tenantId, doc } = await contextoEnvio(id, telefonoConfirmado);
+    if (await configuracionApi(tenantId)) return { error: "Ya está disponible el envío automático. Recarga la página." };
+    if (!firmar) return { listo: true };
+    const { data, error } = await createAdminClient().storage.from(BUCKET).createSignedUrl(doc.ruta, 600);
+    return error ? { error: "No se pudo preparar el PDF." } : { url: data.signedUrl };
+  } catch (error) {
+    return { error: error instanceof EnvioBloqueado || error instanceof SinPermiso ? error.message : "No se pudo comprobar el expediente." };
+  }
 }
 
 export async function prepararEnlaceExpediente(id: string, telefonoConfirmado: string) {
   try {
-    const { api, doc, telefono, nombre } = await contextoEnvio(id, telefonoConfirmado);
-    if (api) return { error: "Ahora está disponible el envío automático. Recarga para usarlo." };
+    const { tenantId, doc, telefono, nombre } = await contextoEnvio(id, telefonoConfirmado);
+    if (await configuracionApi(tenantId)) return { error: "Ahora está disponible el envío automático. Recarga para usarlo." };
     const { data, error } = await createAdminClient().storage.from(BUCKET)
       .createSignedUrl(doc.ruta, 7 * 86400, { download: doc.nombre });
     if (error) return { error: "No se pudo preparar el enlace del PDF." };
     const texto = encodeURIComponent(`Hola ${nombre}, te enviamos tu expediente de reembolso. Puedes descargarlo durante 7 días: ${data.signedUrl}`);
     return { url: `https://wa.me/${telefono}?text=${texto}` };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "No se pudo preparar el enlace." };
+    return { error: error instanceof EnvioBloqueado || error instanceof SinPermiso ? error.message : "No se pudo preparar el enlace." };
   }
 }
 
 export async function enviarExpedienteWhatsapp(id: string, telefonoConfirmado: string, confirmado: boolean) {
   if (confirmado !== true) return { error: "Confirma el envío antes de continuar." };
   try {
-    const { tenantId, api, doc, telefono, nombre } = await contextoEnvio(id, telefonoConfirmado);
+    const { tenantId, doc, telefono, nombre } = await contextoEnvio(id, telefonoConfirmado);
+    const api = await configuracionApi(tenantId);
     if (!api) return { error: "El envío automático ya no está disponible. Recarga para ver las otras opciones." };
     if (!nombre || nombre.length > 200) return { error: "Revisa el nombre del paciente en su ficha." };
 
@@ -120,6 +141,6 @@ export async function enviarExpedienteWhatsapp(id: string, telefonoConfirmado: s
     if (!guardado.data) return { error: "No se pudo guardar el resultado. Revisa WhatsApp antes de reenviar." };
     return resultado.id ? { aceptado: true } : { error: resultado.error };
   } catch (error) {
-    return { error: error instanceof SinPermiso ? error.message : "No se pudo confirmar el envío. Revisa el teléfono de la ficha y WhatsApp antes de reenviar." };
+    return { error: error instanceof EnvioBloqueado || error instanceof SinPermiso ? error.message : "No se pudo confirmar el envío. Revisa el teléfono de la ficha y WhatsApp antes de reenviar." };
   }
 }

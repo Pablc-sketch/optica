@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { enlaceDocumentoPaciente } from "@/lib/actions/documentos-paciente";
-import { enviarExpedienteWhatsapp, prepararEnlaceExpediente } from "@/lib/actions/expedientes";
+import { enviarExpedienteWhatsapp, prepararArchivoExpediente, prepararEnlaceExpediente } from "@/lib/actions/expedientes";
 
 export default function EnviarExpediente({ id, nombre, telefono, pacienteId, api }: {
   id: string; nombre: string; telefono: string | null; pacienteId: string; api: boolean;
@@ -25,7 +24,12 @@ export default function EnviarExpediente({ id, nombre, telefono, pacienteId, api
         if (typeof navigator.canShare === "function" && typeof navigator.share === "function") {
           const muestra = new File(["%PDF-"], "Expediente-reembolso.pdf", { type: "application/pdf" });
           if (navigator.canShare({ files: [muestra] })) {
-            const respuesta = await fetch(await enlaceDocumentoPaciente(id), { cache: "no-store" });
+            const archivoValidado = await prepararArchivoExpediente(id, destino, true);
+            if (!archivoValidado.url) {
+              setMensaje(archivoValidado.error ?? "No se pudo comprobar el PDF.");
+              return;
+            }
+            const respuesta = await fetch(archivoValidado.url, { cache: "no-store" });
             if (!respuesta.ok) throw new Error("No se pudo cargar el PDF guardado.");
             const pdf = new File([await respuesta.blob()], muestra.name, { type: muestra.type });
             if (navigator.canShare({ files: [pdf] })) {
@@ -45,6 +49,11 @@ export default function EnviarExpediente({ id, nombre, telefono, pacienteId, api
 
   async function compartir(pdf: File) {
     try {
+      const validacion = await prepararArchivoExpediente(id, destino, false);
+      if (!validacion.listo) {
+        setMensaje(validacion.error ?? "No se pudo comprobar el PDF.");
+        return;
+      }
       await navigator.share({ files: [pdf], text: `Hola ${nombre}, te enviamos tu expediente de reembolso.` });
       setMensaje("PDF compartido. Confirma el envío en WhatsApp.");
     } catch (error) {
@@ -80,11 +89,28 @@ export default function EnviarExpediente({ id, nombre, telefono, pacienteId, api
         setConfirmar(false);
       })}>{pendiente ? "Enviando…" : "Confirmar envío del PDF"}</button>
       <button type="button" className={boton} disabled={pendiente} onClick={() => setConfirmar(false)}>Cancelar</button>
-    </div> : enlace ? <a className={`inline-block ${boton}`} href={enlace} target="_blank" rel="noopener noreferrer"
-      onClick={() => setMensaje("Chat abierto. Pulsa Enviar en WhatsApp para compartir el enlace.")}>Abrir WhatsApp con enlace</a>
+    </div> : enlace ? <button type="button" className={boton} disabled={pendiente} onClick={() => {
+      const chat = window.open("", "_blank");
+      if (chat) chat.opener = null;
+      iniciar(async () => {
+        try {
+          const resultado = await prepararEnlaceExpediente(id, destino);
+          if (resultado.url) {
+            (chat ?? window).location.href = resultado.url;
+            setMensaje("Pulsa Enviar en WhatsApp para compartir el enlace.");
+          } else {
+            chat?.close();
+            setMensaje(resultado.error ?? "No se pudo abrir WhatsApp.");
+          }
+        } catch {
+          chat?.close();
+          setMensaje("No se pudo abrir WhatsApp. Intenta de nuevo.");
+        }
+      });
+    }}>Abrir WhatsApp con enlace</button>
       : <button type="button" className={boton} disabled={pendiente} onClick={() => {
         if (api) { setMensaje(""); setConfirmar(true); }
-        else if (archivo) { setMensaje(""); void compartir(archivo); }
+        else if (archivo) { setMensaje(""); iniciar(() => compartir(archivo)); }
         else preparar();
       }}>{pendiente ? "Preparando…" : archivo ? "Compartir PDF adjunto" : "Enviar por WhatsApp"}</button>}
     {mensaje && <p role="status" className="text-sm">{mensaje}</p>}

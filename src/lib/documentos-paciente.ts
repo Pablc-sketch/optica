@@ -18,6 +18,7 @@ export type DocumentoPaciente = {
   tipo: TipoDocumento;
   nombre: string;
   creado_en: string;
+  huella_reembolso?: string | null;
 };
 
-export const CAMPOS_DOCUMENTO = "id, venta_id, abono_id, tipo, nombre, creado_en";
+export const CAMPOS_DOCUMENTO = "id, venta_id, abono_id, tipo, nombre, creado_en, huella_reembolso";

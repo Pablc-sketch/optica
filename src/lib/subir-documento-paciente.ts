@@ -6,6 +6,7 @@ export async function subirDocumentoPaciente(archivo: File, datos: {
   ventaId?: string;
   abonoId?: string;
   tipo: TipoDocumento;
+  huella?: string;
 }) {
   if (!archivo.size || archivo.size > MAX_DOCUMENTO) throw new Error("El archivo debe pesar entre 1 byte y 15 MB.");
   const carga = { ...datos, nombre: archivo.name, bytes: archivo.size };

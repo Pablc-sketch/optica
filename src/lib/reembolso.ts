@@ -1,13 +1,25 @@
 import { respaldosPago, type AdjuntoPago } from "./respaldos-pago";
 
-export type PagoReembolso = { id: string; fecha: string; monto: number; medio_pago: string; numero_voucher: string | null; boleta_folio?: string | null; documentos_paciente?: AdjuntoPago[] | null };
-export type ItemReembolso = { descripcion: string; cantidad: number; precio_unitario: number; descuento: number };
+export type RespaldoReembolso = AdjuntoPago & { id?: string; abono_id?: string | null; nombre?: string };
+export type PagoReembolso = { id: string; venta_id?: string; fecha: string; monto: number; medio_pago: string; numero_voucher: string | null; boleta_folio?: string | null; documentos_paciente?: RespaldoReembolso[] | null };
+export type OrdenReembolso = {
+  tipo_lente: string | null; posicion: string | null;
+  tipo_lente_2: string | null; posicion_2: string | null; receta_id?: string | null;
+};
+export type ItemReembolso = {
+  descripcion: string; cantidad: number; precio_unitario: number; descuento: number;
+  cristal_slot?: number | null; ot_id?: string | null;
+  ordenes_trabajo?: OrdenReembolso | OrdenReembolso[] | null;
+};
 export type CompraReembolso = {
   id: string; fecha: string; total: number; anulada: boolean;
   boleta_folio?: string | null;
   fecha_documentos?: string | null;
   reembolso_entidad?: keyof typeof GUIAS_REEMBOLSO;
-  paciente: { nombre: string; rut: string | null } | null;
+  paciente_id?: string | null;
+  ocultar_voucher?: boolean;
+  paciente: { nombre: string; rut: string | null; telefono?: string | null; fecha_nacimiento?: string | null } | null;
+  documentos_paciente?: RespaldoReembolso[];
   optica: { nombre_comercial: string; razon_social: string | null; rut_empresa: string | null } | null;
   items: ItemReembolso[]; pagos: PagoReembolso[];
 };
