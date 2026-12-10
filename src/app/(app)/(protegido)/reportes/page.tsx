@@ -226,7 +226,7 @@ export default async function ReportesPage({
     gastosGlobalesPeriodoQuery,
     supabase.from("tenants").select("comision_debito_pct, comision_credito_pct, reparto_etiquetas").single(),
     cajaGlobalQuery,
-    leerTodas((a,b) => supabase.from("caja_movimientos").select("tipo,monto,caja,id").gte("fecha",desde).lte("fecha",hasta).order("id").range(a,b)),
+    leerTodas((a,b) => supabase.from("caja_movimientos").select("tipo,monto,caja,id").is("anulado_en", null).gte("fecha",desde).lte("fecha",hasta).order("id").range(a,b)),
   ]);
   const operativos = operativosRes.data ?? [];
 

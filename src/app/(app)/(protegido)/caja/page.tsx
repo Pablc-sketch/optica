@@ -92,7 +92,7 @@ export default async function Caja({ searchParams }: {
         .eq('tenant_id', tenantId).order('id').range(a, b)),
       leerEstadoCuenta(tenantId),
       supabase.rpc('caja_global').single(),
-      supabase.from('caja_conteos').select('contado,esperado').eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(1),
+      supabase.from('caja_conteos_con_libro').select('contado,esperado:esperado_vigente').eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(1),
       supabase.from('tenants').select('comision_debito_pct,comision_credito_pct').eq('id', tenantId).single(),
     ]);
     const sedes = (operativos.data ?? []).filter(o => o.fecha <= hoy && o.estado !== 'cancelado');
@@ -152,8 +152,8 @@ export default async function Caja({ searchParams }: {
   const [caja, pendientes, gastos, movimientos, conteos, cobros, retiros, tenant, ventas, operativos] = await Promise.all([
     supabase.rpc('caja_global').single(), cargarPendientes(supabase),
     leerTodas((a,b) => supabase.from('gastos_globales').select('id,fecha,descripcion,monto,caja,operativo_id,monto_estimado').eq('tenant_id',tenantId).order('id').range(a,b)),
-    leerTodas((a,b) => supabase.from('caja_movimientos').select('id,fecha,tipo,monto,caja,gasto_id,descripcion,created_at').eq('tenant_id',tenantId).order('id').range(a,b)),
-    supabase.from('caja_conteos').select('contado,esperado,nota,created_at').eq('tenant_id',tenantId).order('created_at',{ascending:false}).limit(5),
+    leerTodas((a,b) => supabase.from('caja_movimientos').select('id,fecha,tipo,monto,caja,gasto_id,descripcion,created_at').eq('tenant_id',tenantId).is('anulado_en', null).order('id').range(a,b)),
+    supabase.from('caja_conteos_con_libro').select('contado,esperado,esperado_vigente,nota,created_at').eq('tenant_id',tenantId).order('created_at',{ascending:false}).limit(5),
     leerTodas((a,b) => supabase.from('pagos_abonos').select('id,fecha,monto,medio_pago,venta_id,ventas!inner(anulada)').eq('tenant_id',tenantId).eq('ventas.anulada',false).order('id').range(a,b)),
     leerTodas((a,b) => supabase.from('retiros_sueldo').select('id,fecha,monto,caja,persona,operativo_id').eq('tenant_id',tenantId).order('id').range(a,b)),
     supabase.from('tenants').select('comision_debito_pct,comision_credito_pct,reparto_etiquetas').eq('id',tenantId).single(),
@@ -171,7 +171,7 @@ export default async function Caja({ searchParams }: {
     pendiente: pendientePersonal(g.monto,(movimientos.data ?? []).filter(m => m.gasto_id === g.id)) })).filter(g => g.pendiente > 0).sort((a,b) => a.fecha.localeCompare(b.fecha));
   const deudaPersonal = personales.reduce((s,g) => s+g.pendiente,0);
   const cuentaProveedor = vista === "cuadrar" ? await leerEstadoCuenta(tenantId) : undefined;
-  const efectivoVerificado=efectivoDesdeConteo(efectivo,ultimoConteo);
+  const efectivoVerificado=efectivoDesdeConteo(efectivo,ultimoConteo && { contado: ultimoConteo.contado, esperado: ultimoConteo.esperado_vigente });
   const banco = cuentaProveedor?.saldo;
   const prioridad = prioridadCaja(efectivoVerificado, banco?.estado === "disponible" ? banco.disponible : null, deudaPersonal);
   const base = pendientes.resumen;
