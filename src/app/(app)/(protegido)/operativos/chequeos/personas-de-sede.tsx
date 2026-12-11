@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ListaCompradores from "@/components/lista-compradores";
 import { clp } from "@/lib/clp";
 import { esVentaDeConsulta } from "@/lib/consulta";
 import { fechaLegible, diaEnChile } from "@/lib/fechas";
@@ -61,6 +62,7 @@ export default async function PersonasDeSede({ supabase, tenantId, sede, volver 
       <h2 className="text-xl font-bold">{sede.nombre}</h2>
       <p className="text-sm text-tinta-suave">{fechaLegible(sede.fecha)}{sede.direccion ? ` · ${sede.direccion}` : ""}</p>
     </header>
+    <ListaCompradores sede={sede.nombre} nombres={lista.filter(([, p]) => p.ventas.some(v => Boolean(v.paciente_id) && v.total > 0 && v.venta_items.length > 0 && !esVentaDeConsulta(v.venta_items))).map(([, p]) => p.nombre)} />
     {lista.length === 0 ? <p className="rounded-lg bg-white p-4">Todavía no hay atenciones ni compras en esta sede.</p>
       : <ul className="space-y-2" aria-label="Atenciones y compras">
         {lista.map(([id, p]) => {
