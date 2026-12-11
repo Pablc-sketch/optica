@@ -1,3 +1,4 @@
+import ListaCompradores from "@/components/lista-compradores";
 import InscritosOperativo from "@/components/inscritos-operativo";
 import { leerRecargosMarcos, nivelesMarcoDisponibles, precioParConMarco } from "@/lib/niveles-marco";
 import OperativoTerreno from "@/components/operativo-terreno";
@@ -493,6 +494,8 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
           </span>
         </div>
       </div>
+
+      {puedeVender && !ventasRes.error && <ListaCompradores sede={operativo.nombre} nombres={[...pacientesQuePagaron].map(id => uno(ventasPorPaciente.get(id)?.[0]?.pacientes as unknown as PacienteRel)?.nombre).filter((n): n is string => Boolean(n)).sort((a,b) => a.localeCompare(b, "es"))} />}
 
       {operativo.notas && (
         <p className="rounded-2xl bg-sky-50 p-4 text-sm text-sky-900">{operativo.notas}</p>
