@@ -495,7 +495,7 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
         </div>
       </div>
 
-      {puedeVender && !ventasRes.error && <ListaCompradores sede={operativo.nombre} nombres={[...pacientesQuePagaron].map(id => uno(ventasPorPaciente.get(id)?.[0]?.pacientes as unknown as PacienteRel)?.nombre).filter((n): n is string => Boolean(n)).sort((a,b) => a.localeCompare(b, "es"))} />}
+      {puedeVender && !ventasRes.error && <ListaCompradores sede={operativo.nombre} nombres={[...pacientesQuePagaron].map(id => uno((id ? ventasPorPaciente.get(id)?.[0]?.pacientes : null) as unknown as PacienteRel)?.nombre).filter((n): n is string => Boolean(n)).sort((a,b) => a.localeCompare(b, "es"))} />}
 
       {operativo.notas && (
         <p className="rounded-2xl bg-sky-50 p-4 text-sm text-sky-900">{operativo.notas}</p>
