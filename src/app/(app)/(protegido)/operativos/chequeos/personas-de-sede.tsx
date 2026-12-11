@@ -7,7 +7,7 @@ import { leerTodas } from "@/lib/leer-todas";
 import type { createClient } from "@/lib/supabase/server";
 import type { SedeChequeo } from "@/lib/chequeos";
 
-type Cliente = { nombre: string };
+type Cliente = { nombre: string; telefono: string | null };
 type RelacionPaciente = Cliente | Cliente[] | null;
 type VentaSede = {
   id: string;
@@ -17,7 +17,11 @@ type VentaSede = {
   pacientes: RelacionPaciente;
   venta_items: { id: string; cantidad: number; descripcion: string; precio_unitario: number; descuento: number | null }[];
 };
-type Persona = { nombre: string; atendida: boolean; ventas: VentaSede[] };
+type Persona = { nombre: string; telefono: string | null; atendida: boolean; ventas: VentaSede[] };
+
+function telefonoPaciente(relacion: RelacionPaciente) {
+  return (Array.isArray(relacion) ? relacion[0] : relacion)?.telefono ?? null;
+}
 
 function nombrePaciente(relacion: RelacionPaciente) {
   return (Array.isArray(relacion) ? relacion[0] : relacion)?.nombre || "Paciente sin nombre";
@@ -30,10 +34,10 @@ export default async function PersonasDeSede({ supabase, tenantId, sede, volver 
   volver: string;
 }) {
   const [atenciones, compras] = await Promise.all([
-    leerTodas((a, b) => supabase.from("recetas").select("id,paciente_id,pacientes:paciente_id(nombre)")
+    leerTodas((a, b) => supabase.from("recetas").select("id,paciente_id,pacientes:paciente_id(nombre,telefono)")
       .eq("tenant_id", tenantId).eq("operativo_id", sede.id).order("id").range(a, b)),
     leerTodas((a, b) => supabase.from("ventas")
-      .select("id,paciente_id,fecha,total,pacientes:paciente_id(nombre),venta_items(id,cantidad,descripcion,precio_unitario,descuento)")
+      .select("id,paciente_id,fecha,total,pacientes:paciente_id(nombre,telefono),venta_items(id,cantidad,descripcion,precio_unitario,descuento)")
       .eq("tenant_id", tenantId).eq("operativo_id", sede.id).eq("anulada", false)
       .order("fecha").order("id").range(a, b)),
   ]);
@@ -43,13 +47,13 @@ export default async function PersonasDeSede({ supabase, tenantId, sede, volver 
 
   const personas = new Map<string, Persona>();
   for (const a of atenciones.data ?? []) {
-    personas.set(a.paciente_id, { nombre: nombrePaciente(a.pacientes), atendida: true, ventas: [] });
+    personas.set(a.paciente_id, { nombre: nombrePaciente(a.pacientes), telefono: telefonoPaciente(a.pacientes), atendida: true, ventas: [] });
   }
   for (const v of compras.data ?? []) {
     const id = v.paciente_id ?? v.id;
     const persona = personas.get(id) ?? {
       nombre: v.paciente_id ? nombrePaciente(v.pacientes) : "Venta sin paciente asociado",
-      atendida: false, ventas: [],
+      telefono: telefonoPaciente(v.pacientes), atendida: false, ventas: [],
     };
     persona.ventas.push(v);
     personas.set(id, persona);
@@ -62,7 +66,7 @@ export default async function PersonasDeSede({ supabase, tenantId, sede, volver 
       <h2 className="text-xl font-bold">{sede.nombre}</h2>
       <p className="text-sm text-tinta-suave">{fechaLegible(sede.fecha)}{sede.direccion ? ` · ${sede.direccion}` : ""}</p>
     </header>
-    <ListaCompradores sede={sede.nombre} nombres={lista.filter(([, p]) => p.ventas.some(v => Boolean(v.paciente_id) && v.total > 0 && v.venta_items.length > 0 && !esVentaDeConsulta(v.venta_items))).map(([, p]) => p.nombre)} />
+    <ListaCompradores sede={sede.nombre} compradores={lista.filter(([, p]) => p.ventas.some(v => Boolean(v.paciente_id) && v.total > 0 && v.venta_items.length > 0 && !esVentaDeConsulta(v.venta_items))).map(([, p]) => ({ nombre: p.nombre, telefono: p.telefono }))} />
     {lista.length === 0 ? <p className="rounded-lg bg-white p-4">Todavía no hay atenciones ni compras en esta sede.</p>
       : <ul className="space-y-2" aria-label="Atenciones y compras">
         {lista.map(([id, p]) => {
