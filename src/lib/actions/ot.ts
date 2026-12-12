@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { requerirPerfil, SinPermiso } from "@/lib/autorizacion";
 import { revalidarOperacionVenta } from "@/lib/revalidar-venta";
+import { cargarCatalogoParaCotizar } from "@/lib/catalogo-laboratorio";
+import { cotizarCambioCristal, leerClaveCristal, posicionDelCambio, precioCobradoCambio } from "@/lib/cambio-cristal";
+import { leerFiltroAmbar } from "@/lib/filtro-ambar";
+import { diaEnChile } from "@/lib/fechas";
 
 const SIGUIENTE: Record<string, string> = {
   recepcion: "laboratorio",
@@ -205,4 +209,130 @@ export async function eliminarOT(formData: FormData) {
   revalidatePath("/reportes");
   revalidatePath("/");
   return { ok: true as const };
+}
+
+// Cambiar el cristal de un par ya vendido (otro tratamiento, uno más caro,
+// sumar o quitar filtro ámbar) sin anular la venta ni crear otra OT. Se
+// cotiza igual que en el punto de venta, con la receta de la orden; el
+// precio cobrado es el de lista salvo que se escriba otro. La base cambia
+// OT e ítem de venta juntos y recalcula total y saldo.
+function conAmbarElegido(formData: FormData): boolean {
+  return formData.get("filtro_ambar") === "on";
+}
+
+export async function cambiarCristalOT(_estado: { error?: string }, formData: FormData): Promise<{ error?: string }> {
+  let perfil;
+  try {
+    perfil = await requerirPerfil({ roles: ["admin", "ventas"], suscripcion: true });
+  } catch (e) {
+    if (e instanceof SinPermiso) return { error: e.message };
+    throw e;
+  }
+  const { supabase, tenantId } = perfil;
+  const id = String(formData.get("ot_id") ?? "");
+  const revision = String(formData.get("revision") ?? "");
+  const par = Number(formData.get("par"));
+  const cristal = leerClaveCristal(String(formData.get("cristal") ?? ""));
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
+      !Number.isFinite(Date.parse(revision)) || (par !== 1 && par !== 2)) {
+    return { error: "La solicitud de cambio de cristal no es válida." };
+  }
+  if (!cristal) return { error: "Elige el cristal nuevo." };
+
+  const { data: ot, error: errorOT } = await supabase
+    .from("ordenes_trabajo")
+    .select(`id, posicion, posicion_2, rango_receta, rango_receta_2, tipo_lente, tipo_lente_2,
+      tratamiento, tratamiento_2, filtro_ambar, filtro_ambar_2,
+      recetas:receta_id (od_esfera, od_cilindro, od_add, oi_esfera, oi_cilindro, oi_add)`)
+    .eq("id", id)
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+  if (errorOT) return { error: "No se pudo cargar la orden. Intenta de nuevo." };
+  if (!ot) return { error: "No se encontró la orden." };
+
+  let cotizar;
+  try {
+    cotizar = await cargarCatalogoParaCotizar(supabase);
+  } catch {
+    return { error: "No se pudo leer el catálogo de precios. Revisa la conexión e intenta de nuevo." };
+  }
+  const { data: tenant } = await supabase
+    .from("tenants")
+    .select("factor_venta_cristales, filtro_ambar_costo, filtro_ambar_precio")
+    .eq("id", tenantId)
+    .single();
+
+  const receta = ot.recetas as unknown as {
+    od_esfera: number | null; od_cilindro: number | null; od_add: number | null;
+    oi_esfera: number | null; oi_cilindro: number | null; oi_add: number | null;
+  } | null;
+  const posicion = posicionDelCambio(
+    cristal.tipoLente,
+    String(formData.get("posicion") ?? "") || null,
+    par === 1 ? ot.posicion : ot.posicion_2,
+  );
+  const cotizacion = cotizarCambioCristal({
+    filas: cotizar.filas,
+    catalogo: cotizar.catalogo,
+    cristal,
+    posicion,
+    potencias: receta,
+    rangoActual: par === 1 ? ot.rango_receta : ot.rango_receta_2,
+    filtroAmbar: conAmbarElegido(formData),
+    ambar: leerFiltroAmbar(tenant?.filtro_ambar_costo, tenant?.filtro_ambar_precio),
+    factorVenta: Number(tenant?.factor_venta_cristales ?? 0),
+    hoy: diaEnChile(new Date().toISOString()),
+  });
+  if ("error" in cotizacion) return { error: cotizacion.error };
+  // Mismo cristal y solo se suma o quita el ámbar: se respeta el precio
+  // que se cobró (con su rebaja, si la tuvo) y se le suma o resta el ámbar.
+  const conAmbar = formData.get("filtro_ambar") === "on";
+  const mismoCristal = cristal.tipoLente === (par === 1 ? ot.tipo_lente : ot.tipo_lente_2)
+    && cristal.tratamiento === (par === 1 ? ot.tratamiento : ot.tratamiento_2)
+    && posicion === (cristal.tipoLente === "Monofocal" ? ((par === 1 ? ot.posicion : ot.posicion_2) ?? "lejos") : null);
+  let base = cotizacion.precioLista;
+  if (mismoCristal) {
+    const { data: item } = await supabase
+      .from("venta_items")
+      .select("precio_unitario, ventas:venta_id!inner(anulada)")
+      .eq("ot_id", id).eq("cristal_slot", par).eq("ventas.anulada", false)
+      .maybeSingle();
+    if (item) {
+      const antes = (par === 1 ? ot.filtro_ambar : ot.filtro_ambar_2) === true;
+      const precioAmbar = leerFiltroAmbar(tenant?.filtro_ambar_costo, tenant?.filtro_ambar_precio)?.precio ?? 0;
+      base = Math.max(0, item.precio_unitario + (conAmbar === antes ? 0 : conAmbar ? precioAmbar : -precioAmbar));
+    }
+  }
+  const precio = precioCobradoCambio(String(formData.get("precio") ?? ""), base);
+  if (typeof precio !== "number") return { error: precio.error };
+
+  const { error } = await supabase.rpc("cambiar_cristal_ot", {
+    p_ot: id,
+    p_par: par,
+    p_revision: revision,
+    p_cristal: {
+      tipo_lente: cristal.tipoLente,
+      tratamiento: cristal.tratamiento,
+      rango_receta: cotizacion.rangoReceta,
+      posicion: cotizacion.posicion,
+      origen: cotizacion.origen,
+      diseno: cotizacion.diseno,
+      costo: String(cotizacion.costo),
+      precio: String(precio),
+      precio_lista: cotizacion.precioLista === null ? null : String(cotizacion.precioLista),
+      filtro_ambar: conAmbar,
+      descripcion: cotizacion.descripcion,
+    },
+    p_motivo: String(formData.get("motivo") ?? "").trim().slice(0, 200) || null,
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath(`/ot/${id}`);
+  revalidatePath("/ot");
+  revalidatePath("/laboratorio");
+  revalidatePath("/ventas");
+  revalidatePath("/caja");
+  revalidatePath("/reportes");
+  revalidarOperacionVenta();
+  return {};
 }

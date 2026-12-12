@@ -3,7 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import BotonImprimir from "@/components/boton-imprimir";
 import CajaFormulario from "@/components/caja-formulario";
 import EliminarOT from "../eliminar-ot";
-import { actualizarOT, cambiarParOT } from "@/lib/actions/ot";
+import { actualizarOT, cambiarCristalOT, cambiarParOT } from "@/lib/actions/ot";
+import { cargarCatalogoParaCotizar } from "@/lib/catalogo-laboratorio";
+import { claveCristal, cotizarCambioCristal, posicionDelCambio } from "@/lib/cambio-cristal";
+import { leerFiltroAmbar } from "@/lib/filtro-ambar";
 import { ESTADOS_PEDIDO_CRISTALES } from "@/lib/entregas";
 import { clp } from "@/lib/clp";
 import { formatearRut } from "@/lib/rut";
@@ -85,7 +88,7 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
         `id, folio, estado, tipo_lente, rango_receta, tratamiento, origen_cristal, proveedor_lab_id, posicion,
          armazon_producto_id, marco_propio, tipo_lente_2, rango_receta_2, tratamiento_2, armazon_producto_id_2,
          marco_propio_2, posicion_2, origen_cristal_2, filtro_ambar, filtro_ambar_2, marco_descripcion, marco_descripcion_2, marco_codigo, marco_codigo_2,
-         fecha_ingreso, fecha_entrega_estimada, fecha_entrega_real, notas, par_cancelado, updated_at,
+         fecha_ingreso, fecha_entrega_estimada, fecha_entrega_real, notas, par_cancelado, updated_at, rango_receta_2,
          pacientes:paciente_id (nombre, rut, telefono, diabetes, hipertension, glaucoma, cirugia_ocular, alergias),
          recetas:receta_id (fecha, tipo, od_esfera, od_cilindro, od_eje, od_add, oi_esfera, oi_cilindro, oi_eje, oi_add, av_od, av_oi, dp, altura, notas),
          productos:armazon_producto_id (sku, nombre, marca, color),
@@ -178,6 +181,50 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
     return [marco, !propio && descrito ? `Marco ${descrito}` : ""].filter(Boolean).join(" · ") || "—";
   };
 
+  // Cambiar el cristal de un par ya vendido, cotizado como en el punto de
+  // venta. Solo mientras el cristal no se ha montado.
+  const cambiarCristal = ESTADOS_PEDIDO_CRISTALES.includes(ot.estado) && ["admin", "ventas"].includes(rolRes.data);
+  const cambio = cambiarCristal ? await (async () => {
+    let cotizar;
+    try {
+      cotizar = await cargarCatalogoParaCotizar(supabase);
+    } catch {
+      return null;
+    }
+    const [{ data: config }, { data: itemsCristal }] = await Promise.all([
+      supabase.from("tenants").select("factor_venta_cristales, filtro_ambar_costo, filtro_ambar_precio").single(),
+      supabase.from("venta_items")
+        .select("cristal_slot, precio_unitario, descuento, ventas:venta_id!inner(total, anulada, pagos_abonos(monto))")
+        .eq("ot_id", ot.id).eq("ventas.anulada", false).not("cristal_slot", "is", null),
+    ]);
+    const ambar = leerFiltroAmbar(config?.filtro_ambar_costo, config?.filtro_ambar_precio);
+    const hoy = diaEnChile(new Date().toISOString());
+    const combos = [...new Map(cotizar.filas.map(f => [claveCristal({ tipoLente: f.tipo_lente, tratamiento: f.tratamiento }),
+      { tipoLente: f.tipo_lente, tratamiento: f.tratamiento }])).values()];
+    const opcionesDe = (posicionActual: string | null, rangoActual: string | null) => combos.flatMap(c => {
+      const q = cotizarCambioCristal({
+        filas: cotizar.filas, catalogo: cotizar.catalogo, cristal: c,
+        posicion: posicionDelCambio(c.tipoLente, null, posicionActual), potencias: receta, rangoActual,
+        filtroAmbar: false, ambar, factorVenta: Number(config?.factor_venta_cristales ?? 0), hoy,
+      });
+      return "error" in q ? [] : [{ clave: claveCristal(c), nombre: `${c.tipoLente} · ${c.tratamiento}`, precio: q.precioLista }];
+    });
+    const ventaCristal = itemsCristal?.[0]?.ventas as unknown as { total: number; pagos_abonos: { monto: number }[] } | undefined;
+    return {
+      ambar,
+      venta: ventaCristal ? { total: ventaCristal.total, pagado: ventaCristal.pagos_abonos.reduce((s, p) => s + p.monto, 0) } : null,
+      pares: [
+        { numero: 1, activo: ot.par_cancelado !== 1, tipo: ot.tipo_lente, tratamiento: ot.tratamiento, ambar: ot.filtro_ambar,
+          posicion: ot.posicion, rango: ot.rango_receta },
+        { numero: 2, activo: tieneSegundoCristal && ot.par_cancelado !== 2, tipo: ot.tipo_lente_2, tratamiento: ot.tratamiento_2,
+          ambar: ot.filtro_ambar_2, posicion: ot.posicion_2, rango: ot.rango_receta_2 },
+      ].filter(p => p.activo && p.tipo && p.tratamiento).map(p => {
+        const item = itemsCristal?.find(i => i.cristal_slot === p.numero);
+        return { ...p, cobrado: item ? item.precio_unitario - item.descuento : null, opciones: opcionesDe(p.posicion, p.rango) };
+      }),
+    };
+  })() : null;
+
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       <div className="flex items-center justify-between print:hidden">
@@ -246,6 +293,90 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
             })}
           </ul>
         </section>
+      )}
+
+      {cambio && cambio.pares.length > 0 && (
+        <details id="cambiar-cristal" className="scroll-mt-32 rounded-2xl bg-crema-claro p-4 shadow-sm print:hidden">
+          <summary className="cursor-pointer font-semibold text-brand-dark">
+            ✎ Cambiar cristal, tratamiento o filtro ámbar
+          </summary>
+          <p className="mt-2 text-xs text-tinta-suave">
+            Cambia el cristal en esta misma orden y en su venta, sin anularla. El total y el saldo se recalculan solos.
+            {cambio.venta && ` Venta ${clp(cambio.venta.total)} · Pagó ${clp(cambio.venta.pagado)} · Por cobrar ${clp(Math.max(0, cambio.venta.total - cambio.venta.pagado))}.`}
+          </p>
+          <div className="mt-3 grid gap-4">
+            {cambio.pares.map(par => (
+              <fieldset key={par.numero} className="rounded-xl border border-tinta-suave/25 p-3">
+                <legend className="px-1 text-sm font-bold">{cambio.pares.length > 1 ? `Par ${par.numero}` : "Cristal"}</legend>
+                <p className="mb-2 text-sm text-tinta-suave">
+                  Ahora: {par.tipo} · {par.tratamiento}{par.ambar && " + Filtro ámbar"}
+                  {par.cobrado !== null && ` · ${clp(par.cobrado)}`}
+                </p>
+                <CajaFormulario guardar={cambiarCristalOT} texto="Guardar cristal nuevo">
+                  <input type="hidden" name="ot_id" value={ot.id} />
+                  <input type="hidden" name="revision" value={ot.updated_at} />
+                  <input type="hidden" name="par" value={par.numero} />
+                  <label className="grid gap-1 text-sm font-medium">
+                    Cristal nuevo
+                    <select
+                      name="cristal"
+                      defaultValue={claveCristal({ tipoLente: par.tipo!, tratamiento: par.tratamiento! })}
+                      className="rounded-lg border border-tinta-suave/30 bg-white px-3 py-2.5 text-base outline-none focus:border-brand"
+                    >
+                      {!par.opciones.some(o => o.clave === claveCristal({ tipoLente: par.tipo!, tratamiento: par.tratamiento! })) && (
+                        <option value={claveCristal({ tipoLente: par.tipo!, tratamiento: par.tratamiento! })}>
+                          {par.tipo} · {par.tratamiento} (actual)
+                        </option>
+                      )}
+                      {par.opciones.map(o => <option key={o.clave} value={o.clave}>
+                        {o.nombre} · {o.precio === null ? "por cotizar" : clp(o.precio)}
+                      </option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium">
+                    Si es Monofocal, ¿lejos o cerca?
+                    <select
+                      name="posicion"
+                      defaultValue={par.posicion ?? ""}
+                      className="rounded-lg border border-tinta-suave/30 bg-white px-3 py-2.5 text-base outline-none focus:border-brand"
+                    >
+                      <option value="">Igual que ahora (lejos si no tenía)</option>
+                      <option value="lejos">Lejos</option>
+                      <option value="cerca">Cerca</option>
+                    </select>
+                  </label>
+                  {(cambio.ambar || par.ambar) && (
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <input type="checkbox" name="filtro_ambar" defaultChecked={par.ambar} className="h-4 w-4" />
+                      Filtro ámbar{cambio.ambar && cambio.ambar.precio > 0 && ` (+ ${clp(cambio.ambar.precio)})`}
+                    </label>
+                  )}
+                  <label className="grid gap-1 text-sm font-medium">
+                    Precio a cobrar por este par
+                    <input
+                      name="precio"
+                      inputMode="numeric"
+                      placeholder="Vacío = precio de lista (o el actual ± ámbar si es el mismo cristal)"
+                      className="rounded-lg border border-tinta-suave/30 bg-white px-3 py-2.5 text-base outline-none focus:border-brand"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium">
+                    Motivo (opcional)
+                    <input
+                      name="motivo"
+                      maxLength={200}
+                      placeholder="Ej. el paciente pidió filtro ámbar"
+                      className="rounded-lg border border-tinta-suave/30 bg-white px-3 py-2.5 text-base outline-none focus:border-brand"
+                    />
+                  </label>
+                  <p className="text-xs text-tinta-suave">
+                    El costo y si sale de stock o laboratorio se recalculan con la receta. Si ya enviaste el pedido, avisa al laboratorio.
+                  </p>
+                </CajaFormulario>
+              </fieldset>
+            ))}
+          </div>
+        </details>
       )}
 
       <details id="corregir-ot" className="scroll-mt-32 rounded-2xl bg-crema-claro p-4 shadow-sm print:hidden">
