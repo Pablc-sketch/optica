@@ -6,6 +6,7 @@ import {
   actualizarPrecioProducto,
   actualizarCostoCristal,
   actualizarNombreLaboratorio,
+  actualizarFiltroAmbar,
 } from "@/lib/actions/precios";
 import { clp } from "@/lib/clp";
 import { nombreCristal } from "@/lib/cristales";
@@ -52,7 +53,7 @@ export default async function PreciosPage({
       .select("diseno, material, descuento_pct, desde, hasta, nota")
       .gte("hasta", hoyEnChile())
       .order("hasta"),
-    supabase.from("tenants").select("recargos_marcos").single(),
+    supabase.from("tenants").select("recargos_marcos, filtro_ambar_costo, filtro_ambar_precio").single(),
   ]);
 
   const recargos=leerRecargosMarcos(tarifasTenant?.recargos_marcos);
@@ -82,6 +83,37 @@ export default async function PreciosPage({
       </div>
 
       {recargos&&<section className="rounded-2xl bg-white p-4"><h2 className="text-lg font-bold">Precios por línea de marco</h2><p className="my-2 text-sm">Los precios de cristales corresponden a Esencial. Selección suma {clp(recargos.seleccion)} y Premium suma {clp(recargos.premium)} por par. {recargos.especial!==undefined&&<> Colección Especial suma {clp(recargos.especial)}.</>} IVA incluido.</p><div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="text-left">Ejemplo AR de stock con precio de cristales $38.000</caption><thead><tr>{nivelesMarcoDisponibles(recargos).map(n=><th key={n.id} className="p-3">{n.nombre}</th>)}</tr></thead><tbody><tr>{nivelesMarcoDisponibles(recargos).map(n=><td key={n.id} className="p-3 font-bold">{clp(precioParConMarco(38000,n.id,recargos))}</td>)}</tr></tbody></table></div></section>}
+      <section className="rounded-2xl bg-white p-4">
+        <h2 className="text-lg font-bold">Filtro ámbar</h2>
+        <p className="my-2 text-sm text-tinta-suave">
+          Extra por par que se suma a cualquier cristal (monofocal, bifocal, multifocal) y sale en el pedido de cristales.
+          Deja los dos vacíos si no lo ofreces.
+        </p>
+        <form action={actualizarFiltroAmbar} className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1 text-xs text-tinta-suave">
+            Costo por par
+            <CampoMonto
+              name="costo"
+              defaultValue={tarifasTenant?.filtro_ambar_costo ?? undefined}
+              placeholder="Sin costo"
+              className="w-28 rounded-lg border border-tinta-suave/30 bg-white px-2 py-1.5 text-sm outline-none focus:border-brand"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-xs text-tinta-suave">
+            Precio de venta por par
+            <CampoMonto
+              name="precio"
+              defaultValue={tarifasTenant?.filtro_ambar_precio ?? undefined}
+              placeholder="Sin precio"
+              className="w-28 rounded-lg border border-tinta-suave/30 bg-white px-2 py-1.5 text-sm outline-none focus:border-brand"
+            />
+          </label>
+          <button className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark">
+            Guardar
+          </button>
+        </form>
+      </section>
+
       <div className="flex flex-wrap items-center gap-2">
         <Link
           href="/precios"

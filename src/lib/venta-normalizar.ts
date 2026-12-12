@@ -31,6 +31,8 @@ export type CristalPedido = {
   rangoReceta: string;
   tratamiento: string;
   posicion?: "lejos" | "cerca" | null;
+  // Extra que se suma al cristal sin cambiar su tratamiento (lib/filtro-ambar.ts).
+  filtroAmbar?: boolean;
 };
 
 // Un marco es del inventario (productoId), del paciente (marcoPropio) o
@@ -76,6 +78,9 @@ export function normalizarVenta(
     }
   }
 
+  if (cristales.some((c) => c.filtroAmbar !== undefined && typeof c.filtroAmbar !== "boolean")) {
+    return { ok: false, error: "El filtro ámbar viene con un valor inválido." };
+  }
   if (cristales.length > MAX_PARES) {
     return { ok: false, error: `Una venta lleva como máximo ${MAX_PARES} pares de cristales.` };
   }

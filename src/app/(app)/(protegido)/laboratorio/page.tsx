@@ -66,7 +66,7 @@ export default async function LaboratorioPage({
     .from("ordenes_trabajo")
     .select(
       `folio, fecha_ingreso, tipo_lente, rango_receta, tratamiento, posicion, tipo_lente_2, tratamiento_2, posicion_2,
-       origen_cristal, origen_cristal_2, par_cancelado,
+       origen_cristal, origen_cristal_2, par_cancelado, filtro_ambar, filtro_ambar_2,
        diseno_laboratorio, diseno_laboratorio_2, marco_propio, marco_propio_2, marco_descripcion, marco_descripcion_2, marco_codigo, marco_codigo_2,
        pacientes:paciente_id (nombre),
        recetas:receta_id (od_esfera, od_cilindro, od_eje, od_add, oi_esfera, oi_cilindro, oi_eje, oi_add, dp, altura),
@@ -125,13 +125,13 @@ export default async function LaboratorioPage({
   // material — hay varios diseños al mismo material y a precios muy
   // distintos, así que el pedido tiene que decir cuál se está pidiendo
   // (MULTIFOCAL ADVANCE no es lo mismo que MULTIFOCAL CONFORT).
-  const fmtCristal = (tipo: string | null, tratamiento: string | null, diseno: string | null) => {
+  const fmtCristal = (tipo: string | null, tratamiento: string | null, diseno: string | null, filtroAmbar = false) => {
     const ref = nombreLab.get(`${tipo}|${tratamiento}`);
     const material = origen === "stock" ? ref?.matStock : ref?.matLab;
     const base = ref?.nombre ? [ref.nombre] : [diseno, material];
     // Color del fotocromático/polarizado y filtro azul, que el nombre del
     // material de Fides no dice (ver indicacionesDePedido).
-    const indicaciones = indicacionesDePedido(tratamiento, `${ref?.nombre ?? ""} ${material ?? ""}`);
+    const indicaciones = indicacionesDePedido(tratamiento, `${ref?.nombre ?? ""} ${material ?? ""}`, filtroAmbar);
     return [...base, ...indicaciones].filter(Boolean).join(" · ") || tratamiento || "—";
   };
 
@@ -330,7 +330,7 @@ export default async function LaboratorioPage({
                           clasificación interna de costo, el laboratorio no
                           la usa ni la necesita para fabricar. */}
                       <td className="py-1.5 pr-2">{ot.tipo_lente}</td>
-                      <td className="py-1.5">{fmtCristal(ot.tipo_lente, ot.tratamiento, ot.diseno_laboratorio)}</td>
+                      <td className="py-1.5">{fmtCristal(ot.tipo_lente, ot.tratamiento, ot.diseno_laboratorio, ot.filtro_ambar === true)}</td>
                     </tr>
                   );
                   if (tieneSegundo) {
@@ -347,7 +347,7 @@ export default async function LaboratorioPage({
                         <td className="py-1.5 pr-2">{fmtMarco(marco2, ot.marco_propio_2, ot.marco_descripcion_2, ot.marco_codigo_2)}</td>
                         {celdaPara(ot.tipo_lente_2, ot.posicion_2)}
                         <td className="py-1.5 pr-2">{ot.tipo_lente_2}</td>
-                        <td className="py-1.5">{fmtCristal(ot.tipo_lente_2, ot.tratamiento_2, ot.diseno_laboratorio_2)}</td>
+                        <td className="py-1.5">{fmtCristal(ot.tipo_lente_2, ot.tratamiento_2, ot.diseno_laboratorio_2, ot.filtro_ambar_2 === true)}</td>
                       </tr>
                     );
                   }

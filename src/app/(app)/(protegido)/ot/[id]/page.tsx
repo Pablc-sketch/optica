@@ -84,7 +84,7 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
       .select(
         `id, folio, estado, tipo_lente, rango_receta, tratamiento, origen_cristal, proveedor_lab_id, posicion,
          armazon_producto_id, marco_propio, tipo_lente_2, rango_receta_2, tratamiento_2, armazon_producto_id_2,
-         marco_propio_2, posicion_2, origen_cristal_2, marco_descripcion, marco_descripcion_2, marco_codigo, marco_codigo_2,
+         marco_propio_2, posicion_2, origen_cristal_2, filtro_ambar, filtro_ambar_2, marco_descripcion, marco_descripcion_2, marco_codigo, marco_codigo_2,
          fecha_ingreso, fecha_entrega_estimada, fecha_entrega_real, notas, par_cancelado, updated_at,
          pacientes:paciente_id (nombre, rut, telefono, diabetes, hipertension, glaucoma, cirugia_ocular, alergias),
          recetas:receta_id (fecha, tipo, od_esfera, od_cilindro, od_eje, od_add, oi_esfera, oi_cilindro, oi_eje, oi_add, av_od, av_oi, dp, altura, notas),
@@ -506,7 +506,7 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
               <span className="ml-2 font-bold text-red-700">⚠ Falta definir lejos/cerca</span>
             )}
           </p>
-          <p><span className="font-semibold">Cristal / Tratamiento:</span> {ot.tratamiento ?? "—"}</p>
+          <p><span className="font-semibold">Cristal / Tratamiento:</span> {ot.tratamiento ?? "—"}{ot.filtro_ambar && " + Filtro ámbar"}</p>
           <p><span className="font-semibold">Marco de este cristal:</span> {fmtMarco(marco, ot.marco_propio, ot.marco_descripcion, ot.marco_codigo)}</p>
         </div>}
 
@@ -520,7 +520,7 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
                 <span className="ml-2 font-bold text-red-700">⚠ Falta definir lejos/cerca</span>
               )}
             </p>
-            <p><span className="font-semibold">Cristal / Tratamiento:</span> {ot.tratamiento_2 ?? "—"}</p>
+            <p><span className="font-semibold">Cristal / Tratamiento:</span> {ot.tratamiento_2 ?? "—"}{ot.filtro_ambar_2 && " + Filtro ámbar"}</p>
             <p><span className="font-semibold">Marco de este cristal:</span> {fmtMarco(marco2, ot.marco_propio_2, ot.marco_descripcion_2, ot.marco_codigo_2)}</p>
           </div>
         )}

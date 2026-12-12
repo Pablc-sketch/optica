@@ -29,6 +29,7 @@ import { limitesDeRango, rangoParaPosicion, nombreCristal } from "@/lib/cristale
 import { IVA, type CatalogoLaboratorio, type CostoCristal as CostoReal } from "@/lib/costo-fides";
 import { costoRealCristal, ojosParaCristal, origenCristal as origenDelCristal, precioVentaCristal } from "@/lib/precio-venta";
 import { fechaLegible, hoyEnChile } from "@/lib/fechas";
+import { descripcionCristal, NOMBRE_FILTRO_AMBAR, type FiltroAmbar } from "@/lib/filtro-ambar";
 
 type Paciente = { id: string; nombre: string; rut: string | null };
 type Producto = { id: string; nombre: string; marca: string | null; precio_venta: number; categoria: string; sku?: string | null; modelo?: string | null; codigo_color?: string | null; material?: string | null; color?: string | null; recargo_marco?: number | null; stock?: number; costo?: number };
@@ -97,6 +98,8 @@ type LineaCarrito = {
     // "Lente 1"/"Lente 2" (un Bifocal no tiene "lejos" o "cerca").
     posicion?: "lejos" | "cerca";
     sugerido?: boolean;
+    // Extra aparte del tratamiento: ya viene sumado en precioUnitario.
+    filtroAmbar?: boolean;
   };
   // A cuál de los dos lentes corresponde este armazón (1 o 2) — así cada
   // par queda explícitamente emparejado con su lente y no depende del
@@ -195,6 +198,7 @@ type CambioLente = {
   posicion?: "lejos" | "cerca";
   sugerido?: boolean;
   esCortesia?: boolean;
+  filtroAmbar?: boolean;
   precio: number;
   precioPendiente: boolean;
 };
@@ -202,7 +206,7 @@ type CambioLente = {
 function lineaDeCombo(numero: number, { combo, ...opciones }: CambioLente): LineaCarrito {
   return {
     key: `cristal-${numero}`,
-    descripcion: `Cristales ${nombreCristal(combo.tipo_lente, combo.tratamiento)}${opciones.esCortesia ? " (cortesía)" : ""}`,
+    descripcion: `${descripcionCristal(`Cristales ${nombreCristal(combo.tipo_lente, combo.tratamiento)}`, opciones.filtroAmbar)}${opciones.esCortesia ? " (cortesía)" : ""}`,
     cantidad: 1,
     precioUnitario: opciones.precio,
     esCortesia: opciones.esCortesia,
@@ -214,6 +218,7 @@ function lineaDeCombo(numero: number, { combo, ...opciones }: CambioLente): Line
       costoLaboratorio: combo.costo_stock ?? combo.costo,
       posicion: opciones.posicion,
       sugerido: opciones.sugerido,
+      ...(opciones.filtroAmbar ? { filtroAmbar: true } : {}),
     },
   };
 }
@@ -246,6 +251,7 @@ function FilaLente({
   catalogoLab,
   inicial,
   guardado,
+  filtroAmbar,
   onCambio,
 }: {
   numero: number;
@@ -255,6 +261,7 @@ function FilaLente({
   catalogoLab: CatalogoLaboratorio;
   inicial: PrefillLente;
   guardado?: LineaCarrito;
+  filtroAmbar: FiltroAmbar | null;
   onCambio: (datos: CambioLente | null) => void;
 }) {
   const [tipoLente, setTipoLente] = useState(guardado?.cristal?.tipoLente ?? inicial?.tipoLente ?? "");
@@ -263,6 +270,8 @@ function FilaLente({
   const [rangoManual, setRangoManual] = useState(guardado?.cristal?.rangoReceta ?? "");
   const [sugerido, setSugerido] = useState(guardado ? (guardado.cristal?.sugerido ?? false) : (inicial?.sugerido ?? false));
   const [esCortesia, setEsCortesia] = useState(guardado?.esCortesia ?? false);
+  const [conAmbar, setConAmbar] = useState(Boolean(filtroAmbar && guardado?.cristal?.filtroAmbar));
+  const precioAmbar = conAmbar && filtroAmbar ? filtroAmbar.precio : 0;
   // El precio parte igual al de lista, pero se puede rebajar a mano en el
   // momento (descuento puntual a un paciente) sin tener que ir a /precios.
   const [precioTexto, setPrecioTexto] = useState(formatearMonto(guardado?.precioUnitario));
@@ -316,17 +325,22 @@ function FilaLente({
       precio: precioDeCombo(fila, factorVenta, origen),
     };
   });
-  const precioLista = opciones.find(opcion => opcion.id === tratamiento)?.precio ?? 0;
+  const precioBase = opciones.find(opcion => opcion.id === tratamiento)?.precio ?? 0;
+  // Con filtro ámbar, el precio de lista del par ya lo incluye.
+  const precioLista = precioBase > 0 ? precioBase + precioAmbar : 0;
 
-  function avisarCambio(fila: CostoCristal, monto: number, lista: number, cortesia: boolean, esSugerido: boolean) {
+  function avisarCambio(fila: CostoCristal, monto: number, lista: number, cortesia: boolean, esSugerido: boolean, ambar = conAmbar) {
+    const extra = ambar && filtroAmbar ? filtroAmbar.precio : 0;
     onCambio({
       combo: fila,
       posicion: tipoLente === "Monofocal" ? posicion : undefined,
       sugerido: esSugerido,
       esCortesia: cortesia,
+      filtroAmbar: ambar && !!filtroAmbar,
       precio: monto,
       // Una cortesía puede ir en $0 aunque el cristal esté por cotizar.
-      precioPendiente: !!fila.exige_tarifa && lista <= 0 && monto <= 0 && !cortesia,
+      // El precio del ámbar solo no cuenta como el cristal cotizado.
+      precioPendiente: !!fila.exige_tarifa && lista <= 0 && monto - extra <= 0 && !cortesia,
     });
   }
 
@@ -336,7 +350,7 @@ function FilaLente({
     if (combo && !guardado) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- precarga el precio inicial de la fila solo al montar
       setPrecioTexto(precioLista > 0 ? formatearMonto(precioLista) : "");
-      avisarCambio(combo, precioLista, precioLista, esCortesia, sugerido);
+      avisarCambio(combo, precioLista, precioBase, esCortesia, sugerido);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -349,15 +363,27 @@ function FilaLente({
       onCambio(null);
       return;
     }
-    const precioNuevo = opciones.find(opcion => opcion.id === valor)?.precio ?? 0;
+    const base = opciones.find(opcion => opcion.id === valor)?.precio ?? 0;
+    const precioNuevo = base > 0 ? base + precioAmbar : 0;
     setPrecioTexto(precioNuevo > 0 ? formatearMonto(precioNuevo) : "");
-    avisarCambio(elegido, precioNuevo, precioNuevo, esCortesia, false);
+    avisarCambio(elegido, precioNuevo, base, esCortesia, false);
+  }
+
+  // Sumar o quitar el filtro ámbar mueve el precio del par en lo que vale
+  // el extra, sin pisar un descuento que ya se haya escrito a mano.
+  function alternarAmbar(valor: boolean) {
+    setConAmbar(valor);
+    if (!combo || !filtroAmbar) return;
+    const delta = valor ? filtroAmbar.precio : -filtroAmbar.precio;
+    const monto = Math.max(0, montoANumero(precioTexto) + delta);
+    setPrecioTexto(monto > 0 ? formatearMonto(monto) : "");
+    avisarCambio(combo, monto, precioBase, esCortesia, sugerido, valor);
   }
 
   function alternarCortesia(valor: boolean) {
     setEsCortesia(valor);
     if (!combo) return;
-    avisarCambio(combo, montoANumero(precioTexto), precioLista, valor, sugerido);
+    avisarCambio(combo, montoANumero(precioTexto), precioBase, valor, sugerido);
   }
 
   // Descuento puntual al paciente: se cambia el número acá mismo, sin tener
@@ -365,7 +391,7 @@ function FilaLente({
   function cambiarPrecio(texto: string) {
     const formateado = formatearMonto(texto);
     setPrecioTexto(formateado);
-    if (combo) avisarCambio(combo, montoANumero(formateado), precioLista, esCortesia, sugerido);
+    if (combo) avisarCambio(combo, montoANumero(formateado), precioBase, esCortesia, sugerido);
   }
 
   const select =
@@ -466,6 +492,21 @@ function FilaLente({
             valor={tratamiento}
             onChange={elegirTratamiento}
           />
+        )}
+
+        {combo && filtroAmbar && (
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-tinta-suave/25 bg-white px-3 py-2 text-xs font-medium has-checked:border-amber-500 has-checked:bg-amber-50">
+            <input
+              type="checkbox"
+              checked={conAmbar}
+              onChange={(e) => alternarAmbar(e.target.checked)}
+              className="accent-amber-600"
+            />
+            {NOMBRE_FILTRO_AMBAR}
+            <span className="ml-auto text-tinta-suave">
+              {filtroAmbar.precio > 0 ? `+ ${clp(filtroAmbar.precio)}` : "sin precio fijado: súmalo al precio"}
+            </span>
+          </label>
         )}
 
         {combo && (
@@ -682,6 +723,7 @@ export default function PuntoDeVenta({
   pacienteInicial,
   sugerirOperativoPorReceta = true,
   recargosMarcos = null,
+  filtroAmbar = null,
   opticaGlobal = false,
   mercadoPago = false,
   comisionDebitoPct = 0,
@@ -702,6 +744,7 @@ export default function PuntoDeVenta({
   pacienteInicial?: string;
   sugerirOperativoPorReceta?: boolean;
   recargosMarcos?: RecargosMarcos | null;
+  filtroAmbar?: FiltroAmbar | null;
   opticaGlobal?: boolean;
   mercadoPago?: boolean;
   comisionDebitoPct?: number;
@@ -806,9 +849,11 @@ export default function PuntoDeVenta({
       // que QUEDA GUARDADO en la orden de trabajo —el que decide si se pide
       // hecho o se manda a tallar— sea el mismo con que se cotizó. Las
       // promociones del laboratorio vencen: se evalúan contra hoy.
-      return costoRealCristal(fila, receta, cristal.posicion, catalogoLab, hoyEnChile());
+      const real = costoRealCristal(fila, receta, cristal.posicion, catalogoLab, hoyEnChile());
+      // Mismo costo que guarda el servidor: el ámbar se suma al par.
+      return real && cristal.filtroAmbar && filtroAmbar ? { ...real, costo: real.costo + filtroAmbar.costo } : real;
     },
-    [costos, receta, catalogoLab]
+    [costos, receta, catalogoLab, filtroAmbar]
   );
 
 
@@ -1118,6 +1163,7 @@ export default function PuntoDeVenta({
             rangoReceta: l.cristal!.rangoReceta,
             tratamiento: l.cristal!.tratamiento,
             posicion: l.cristal!.posicion ?? null,
+            ...(l.cristal!.filtroAmbar ? { filtroAmbar: true } : {}),
           }))
         : [],
       armazones: lineasArmazon.map((l) => {
@@ -1391,6 +1437,7 @@ export default function PuntoDeVenta({
                 catalogoLab={catalogoLab}
                 inicial={inicial}
                 guardado={lineasCristal.find(l => numeroDePar(l.key) === i + 1)}
+                filtroAmbar={filtroAmbar}
                 onCambio={(d) => manejarCambioLente(i + 1, d)}
               />
             ))}

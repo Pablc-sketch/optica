@@ -1,3 +1,5 @@
+import { INDICACION_FILTRO_AMBAR } from "./filtro-ambar";
+
 // Nombre completo para mostrar: "Monofocal Orgánico Antirreflejo". Si el
 // tratamiento ya empieza con el tipo de lente no se repite.
 export function nombreCristal(tipoLente: string, tratamiento: string): string {
@@ -90,8 +92,12 @@ export function rangoParaPosicion(
 // mismo material para gris y café) y del polarizado, y el filtro azul
 // cuando el material elegido no lo nombra. Sin esto llegó a pedirse un
 // multifocal "fotocromático" sin decir que era gris.
-export function indicacionesDePedido(tratamiento: string | null, material?: string | null): string[] {
-  if (!tratamiento) return [];
+export function indicacionesDePedido(
+  tratamiento: string | null,
+  material?: string | null,
+  filtroAmbar = false
+): string[] {
+  if (!tratamiento) return filtroAmbar ? [INDICACION_FILTRO_AMBAR] : [];
   const t = tratamiento.toLowerCase();
   const m = (material ?? "").toUpperCase();
   const fuera: string[] = [];
@@ -104,5 +110,7 @@ export function indicacionesDePedido(tratamiento: string | null, material?: stri
   if (t.includes("antirreflejo") && !m.includes("AR") && !m.includes("HMC") && !m.includes("ANTIREFLEJO")) {
     fuera.push("CON ANTIRREFLEJO");
   }
+  // Extra aparte del tratamiento (lib/filtro-ambar.ts).
+  if (filtroAmbar) fuera.push(INDICACION_FILTRO_AMBAR);
   return fuera;
 }

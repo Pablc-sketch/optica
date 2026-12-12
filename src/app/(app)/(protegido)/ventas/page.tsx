@@ -1,5 +1,6 @@
 import { mercadoPagoConfigurado } from "@/lib/mercadopago-sync";
 import { leerRecargosMarcos } from "@/lib/niveles-marco";
+import { leerFiltroAmbar } from "@/lib/filtro-ambar";
 import { esOpticaGlobal } from "@/lib/marca-optica";
 import { esPilotoTerreno } from "@/lib/piloto-terreno";
 import Link from "next/link";
@@ -32,7 +33,7 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
          diseno_laboratorio_proximo, diseno_proximo_desde`
       )
       .order("tipo_lente"),
-    supabase.from("tenants").select("nombre_comercial, factor_venta_cristales, descuento_laboratorio_pct, comision_debito_pct, comision_credito_pct, recargos_marcos").single(),
+    supabase.from("tenants").select("nombre_comercial, factor_venta_cristales, descuento_laboratorio_pct, comision_debito_pct, comision_credito_pct, recargos_marcos, filtro_ambar_costo, filtro_ambar_precio").single(),
     supabase.from("sucursales").select("id,nombre").eq("tenant_id", tenantId).order("created_at").order("id"),
     supabase
       .from("recetas")
@@ -137,6 +138,7 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
           costos={costosRes.data ?? []}
           laboratorios={laboratoriosRes.data ?? []}
           recargosMarcos={leerRecargosMarcos(tenantRes.data?.recargos_marcos)}
+          filtroAmbar={leerFiltroAmbar(tenantRes.data?.filtro_ambar_costo, tenantRes.data?.filtro_ambar_precio)}
           opticaGlobal={esOpticaGlobal(tenantRes.data?.nombre_comercial ?? "")}
           factorVenta={tenantRes.data?.factor_venta_cristales ?? 6}
           catalogoLab={{

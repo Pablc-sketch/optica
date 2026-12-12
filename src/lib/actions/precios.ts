@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { requerirPerfil } from "@/lib/autorizacion";
 
 function parsearMonto(valor: FormDataEntryValue | null): number | null {
   const n = Math.round(Number(String(valor ?? "").replace(/\./g, "").replace(",", ".")));
@@ -78,6 +79,23 @@ export async function actualizarPrecioProducto(formData: FormData) {
   if (precio === null) return;
 
   const { error } = await supabase.from("productos").update({ precio_venta: precio }).eq("id", id);
+  if (error) throw error;
+  revalidatePath("/precios");
+  revalidatePath("/ventas");
+}
+
+// Filtro ámbar (lib/filtro-ambar.ts): costo y precio por par del extra.
+// Los dos vacíos = la óptica no lo ofrece en la venta.
+export async function actualizarFiltroAmbar(formData: FormData) {
+  const { supabase, tenantId } = await requerirPerfil({ roles: ["admin"] });
+  const leer = (campo: string) =>
+    String(formData.get(campo) ?? "").trim() === "" ? null : parsearMonto(formData.get(campo));
+  const costo = leer("costo");
+  const precio = leer("precio");
+  const { error } = await supabase
+    .from("tenants")
+    .update({ filtro_ambar_costo: costo, filtro_ambar_precio: precio })
+    .eq("id", tenantId);
   if (error) throw error;
   revalidatePath("/precios");
   revalidatePath("/ventas");

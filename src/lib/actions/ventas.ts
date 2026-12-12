@@ -15,6 +15,7 @@ import { nombreNivelMarco } from "@/lib/niveles-marco";
 import { cargarCatalogoParaCotizar } from "@/lib/catalogo-laboratorio";
 import { costoRealCristal, faltaPrecioCotizado, precioVentaCristal } from "@/lib/precio-venta";
 import { rangoParaPosicion } from "@/lib/cristales";
+import { leerFiltroAmbar } from "@/lib/filtro-ambar";
 import { normalizarVenta, ubicacionDeCupo, type ArmazonPedido, type CristalPedido, type ItemPedido } from "@/lib/venta-normalizar";
 import { verificarVoucherConProveedor } from '@/lib/verificar-voucher-proveedor';
 import { validarVoucher } from "@/lib/voucher";
@@ -154,13 +155,19 @@ export async function registrarVenta(input: VentaInput): Promise<ResultadoVenta>
     }
     const { data: tenant } = await supabase
       .from("tenants")
-      .select("factor_venta_cristales, dias_entrega_default, nombre_comercial")
+      .select("factor_venta_cristales, dias_entrega_default, nombre_comercial, filtro_ambar_costo, filtro_ambar_precio")
       .eq("id", tenantId)
       .single();
     const usaLineasGlobal = esOpticaGlobal(tenant?.nombre_comercial ?? "") && cotizar.recargosMarcos?.especial !== undefined;
     const especiales = new Map(
       (usaLineasGlobal ? [] : productos ?? []).flatMap(p => p.recargo_marco == null ? [] : [[p.id, p.recargo_marco] as const]),
     );
+    // Filtro ámbar: extra por par, con el costo y precio que la óptica
+    // fijó en /precios. Si no lo configuró, no se puede vender.
+    const filtroAmbar = leerFiltroAmbar(tenant?.filtro_ambar_costo, tenant?.filtro_ambar_precio);
+    if (cristales.some((c) => c.filtroAmbar) && !filtroAmbar) {
+      return { ok: false, error: "El filtro ámbar no está habilitado. Ingresa su costo y precio en Precios." };
+    }
     const errorRecargo = validarRecargosVenta(normal.venta, cotizar.recargosMarcos, especiales);
     if (errorRecargo) return { ok: false, error: errorRecargo };
     for (const marco of Object.values(marcoDeCupo)) {
@@ -195,14 +202,18 @@ export async function registrarVenta(input: VentaInput): Promise<ResultadoVenta>
         return { ok: false, error: `Falta la equivalencia con el laboratorio para ${c.tipoLente} ${c.tratamiento}. Revísala en Precios.` };
       }
       const precioLista = precioVentaCristal(fila, costo.origen, Number(tenant?.factor_venta_cristales ?? 0));
+      const ambar = c.filtroAmbar && filtroAmbar ? filtroAmbar : { costo: 0, precio: 0 };
       if (fila.exige_tarifa && precioLista <= 0) {
-        if (faltaPrecioCotizado(fila.exige_tarifa, precioLista, items.find(item => item.cristalSlot === c.cupo))) {
+        // El precio del ámbar solo no cuenta como el cristal cotizado.
+        const item = items.find(item => item.cristalSlot === c.cupo);
+        const soloCristal = item ? { ...item, precioUnitario: Math.max(0, item.precioUnitario - ambar.precio) } : undefined;
+        if (faltaPrecioCotizado(fila.exige_tarifa, precioLista, soloCristal)) {
           return { ok: false, error: `Ingresa el precio cotizado para ${c.tratamiento} antes de cerrar la venta.` };
         }
       } else {
-        preciosLista.set(c.cupo, precioLista);
+        preciosLista.set(c.cupo, precioLista + ambar.precio);
       }
-      calculados.push({ c, costo });
+      calculados.push({ c, costo: { ...costo, costo: costo.costo + ambar.costo } });
     }
 
     const { data: operativo } = input.operativoId
@@ -234,6 +245,7 @@ export async function registrarVenta(input: VentaInput): Promise<ResultadoVenta>
         [`diseno_laboratorio${sufijo}`]: x.costo.diseno,
         [`costo_laboratorio${sufijo}`]: x.costo.costo,
         [`posicion${sufijo}`]: x.c.tipoLente === "Monofocal" ? (x.c.posicion ?? "lejos") : null,
+        [`filtro_ambar${sufijo}`]: x.c.filtroAmbar === true,
       };
     };
     for (let i = 0; i < calculados.length; i += 2) {

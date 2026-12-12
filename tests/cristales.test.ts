@@ -107,3 +107,11 @@ describe("indicacionesDePedido", () => {
     expect(indicacionesDePedido("Polarizado Verde Oscuro", "ORGANICO POLARIZADO 1.49 HMC")).toEqual(["COLOR VERDE OSCURO"]);
   });
 });
+
+describe("filtro ámbar en el pedido", () => {
+  it("se agrega como indicación aparte, sin tocar el tratamiento", () => {
+    expect(indicacionesDePedido("Antirreflejo", "BIFOCAL HMC", true)).toEqual(["CON FILTRO ÁMBAR"]);
+    expect(indicacionesDePedido("Antirreflejo", "BIFOCAL", true)).toEqual(["CON ANTIRREFLEJO", "CON FILTRO ÁMBAR"]);
+    expect(indicacionesDePedido("Antirreflejo", "BIFOCAL HMC")).toEqual([]);
+  });
+});
