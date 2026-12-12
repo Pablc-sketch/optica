@@ -3,7 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import BotonImprimir from "@/components/boton-imprimir";
 import CajaFormulario from "@/components/caja-formulario";
 import EliminarOT from "../eliminar-ot";
-import { actualizarOT, cambiarCristalOT, cambiarParOT } from "@/lib/actions/ot";
+import { actualizarOT, cambiarCristalOT, cambiarMarcoOT, cambiarParOT } from "@/lib/actions/ot";
+import Link from "next/link";
+import { lineaDeDescripcion } from "@/lib/cambio-marco";
+import { leerRecargosMarcos, nivelesMarcoDisponibles, nombreNivelMarco } from "@/lib/niveles-marco";
+import { precioListaMarco } from "@/lib/recargos-venta";
 import { cargarCatalogoParaCotizar } from "@/lib/catalogo-laboratorio";
 import { claveCristal, cotizarCambioCristal, posicionDelCambio } from "@/lib/cambio-cristal";
 import { leerFiltroAmbar } from "@/lib/filtro-ambar";
@@ -192,9 +196,9 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
       return null;
     }
     const [{ data: config }, { data: itemsCristal }] = await Promise.all([
-      supabase.from("tenants").select("factor_venta_cristales, filtro_ambar_costo, filtro_ambar_precio").single(),
+      supabase.from("tenants").select("factor_venta_cristales, filtro_ambar_costo, filtro_ambar_precio, recargos_marcos").single(),
       supabase.from("venta_items")
-        .select("cristal_slot, precio_unitario, descuento, ventas:venta_id!inner(total, anulada, pagos_abonos(monto))")
+        .select("cristal_slot, precio_unitario, descuento, ventas:venta_id!inner(id, total, anulada, pagos_abonos(monto))")
         .eq("ot_id", ot.id).eq("ventas.anulada", false).not("cristal_slot", "is", null),
     ]);
     const ambar = leerFiltroAmbar(config?.filtro_ambar_costo, config?.filtro_ambar_precio);
@@ -209,15 +213,18 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
       });
       return "error" in q ? [] : [{ clave: claveCristal(c), nombre: `${c.tipoLente} · ${c.tratamiento}`, precio: q.precioLista }];
     });
-    const ventaCristal = itemsCristal?.[0]?.ventas as unknown as { total: number; pagos_abonos: { monto: number }[] } | undefined;
+    const ventaCristal = itemsCristal?.[0]?.ventas as unknown as { id: string; total: number; pagos_abonos: { monto: number }[] } | undefined;
+    const tarifas = leerRecargosMarcos(config?.recargos_marcos);
     return {
       ambar,
-      venta: ventaCristal ? { total: ventaCristal.total, pagado: ventaCristal.pagos_abonos.reduce((s, p) => s + p.monto, 0) } : null,
+      lineasMarco: nivelesMarcoDisponibles(tarifas).map(n => ({ id: n.id, nombre: n.nombre, precio: precioListaMarco(n.id, tarifas) })),
+      venta: ventaCristal ? { id: ventaCristal.id, total: ventaCristal.total, pagado: ventaCristal.pagos_abonos.reduce((s, p) => s + p.monto, 0) } : null,
       pares: [
         { numero: 1, activo: ot.par_cancelado !== 1, tipo: ot.tipo_lente, tratamiento: ot.tratamiento, ambar: ot.filtro_ambar,
-          posicion: ot.posicion, rango: ot.rango_receta },
+          posicion: ot.posicion, rango: ot.rango_receta, marcoPropio: ot.marco_propio, linea: lineaDeDescripcion(ot.marco_descripcion) },
         { numero: 2, activo: tieneSegundoCristal && ot.par_cancelado !== 2, tipo: ot.tipo_lente_2, tratamiento: ot.tratamiento_2,
-          ambar: ot.filtro_ambar_2, posicion: ot.posicion_2, rango: ot.rango_receta_2 },
+          ambar: ot.filtro_ambar_2, posicion: ot.posicion_2, rango: ot.rango_receta_2, marcoPropio: ot.marco_propio_2,
+          linea: lineaDeDescripcion(ot.marco_descripcion_2) },
       ].filter(p => p.activo && p.tipo && p.tratamiento).map(p => {
         const item = itemsCristal?.find(i => i.cristal_slot === p.numero);
         return { ...p, cobrado: item ? item.precio_unitario - item.descuento : null, opciones: opcionesDe(p.posicion, p.rango) };
@@ -298,12 +305,17 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
       {cambio && cambio.pares.length > 0 && (
         <details id="cambiar-cristal" className="scroll-mt-32 rounded-2xl bg-crema-claro p-4 shadow-sm print:hidden">
           <summary className="cursor-pointer font-semibold text-brand-dark">
-            ✎ Cambiar cristal, tratamiento o filtro ámbar
+            ✎ Cambiar cristal, tratamiento, filtro ámbar o marco
           </summary>
           <p className="mt-2 text-xs text-tinta-suave">
             Cambia el cristal en esta misma orden y en su venta, sin anularla. El total y el saldo se recalculan solos.
             {cambio.venta && ` Venta ${clp(cambio.venta.total)} · Pagó ${clp(cambio.venta.pagado)} · Por cobrar ${clp(Math.max(0, cambio.venta.total - cambio.venta.pagado))}.`}
+            {" "}Lo ya abonado se mantiene; la diferencia se cobra como un abono más.
           </p>
+          {cambio.venta && <p className="mt-1 flex gap-3 text-sm">
+            <Link href="/cobros" className="font-semibold text-brand-dark underline">Cobrar la diferencia</Link>
+            <Link href={`/ventas/${cambio.venta.id}`} className="font-semibold text-brand-dark underline">Ver la venta</Link>
+          </p>}
           <div className="mt-3 grid gap-4">
             {cambio.pares.map(par => (
               <fieldset key={par.numero} className="rounded-xl border border-tinta-suave/25 p-3">
@@ -373,6 +385,40 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
                     El costo y si sale de stock o laboratorio se recalculan con la receta. Si ya enviaste el pedido, avisa al laboratorio.
                   </p>
                 </CajaFormulario>
+                {!par.marcoPropio && cambio.lineasMarco.length > 0 && (
+                  <div className="mt-4 border-t border-tinta-suave/20 pt-3">
+                    <p className="mb-2 text-sm text-tinta-suave">
+                      Marco ahora: {par.linea ? nombreNivelMarco(par.linea) : "sin línea"}
+                    </p>
+                    <CajaFormulario guardar={cambiarMarcoOT} texto="Guardar línea de marco">
+                      <input type="hidden" name="ot_id" value={ot.id} />
+                      <input type="hidden" name="revision" value={ot.updated_at} />
+                      <input type="hidden" name="par" value={par.numero} />
+                      <label className="grid gap-1 text-sm font-medium">
+                        Línea del marco
+                        <select
+                          name="nivel"
+                          defaultValue={par.linea ?? "esencial"}
+                          className="rounded-lg border border-tinta-suave/30 bg-white px-3 py-2.5 text-base outline-none focus:border-brand"
+                        >
+                          {cambio.lineasMarco.map(l => <option key={l.id} value={l.id}>
+                            {l.nombre} · {l.precio > 0 ? `+ ${clp(l.precio)}` : "incluido"}
+                          </option>)}
+                        </select>
+                      </label>
+                      <label className="grid gap-1 text-sm font-medium">
+                        Precio a cobrar por el marco
+                        <input
+                          name="precio"
+                          inputMode="numeric"
+                          placeholder="Vacío = precio de la línea"
+                          className="rounded-lg border border-tinta-suave/30 bg-white px-3 py-2.5 text-base outline-none focus:border-brand"
+                        />
+                      </label>
+                      <input type="hidden" name="motivo" value="Cambio de línea de marco" />
+                    </CajaFormulario>
+                  </div>
+                )}
               </fieldset>
             ))}
           </div>

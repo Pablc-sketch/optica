@@ -7,6 +7,8 @@ import { cargarCatalogoParaCotizar } from "@/lib/catalogo-laboratorio";
 import { cotizarCambioCristal, leerClaveCristal, posicionDelCambio, precioCobradoCambio } from "@/lib/cambio-cristal";
 import { leerFiltroAmbar } from "@/lib/filtro-ambar";
 import { diaEnChile } from "@/lib/fechas";
+import { esNivelMarco, leerRecargosMarcos, nivelesMarcoDisponibles, nombreNivelMarco } from "@/lib/niveles-marco";
+import { precioListaMarco } from "@/lib/recargos-venta";
 
 const SIGUIENTE: Record<string, string> = {
   recepcion: "laboratorio",
@@ -331,6 +333,60 @@ export async function cambiarCristalOT(_estado: { error?: string }, formData: Fo
   revalidatePath("/ot");
   revalidatePath("/laboratorio");
   revalidatePath("/ventas");
+  revalidatePath("/caja");
+  revalidatePath("/reportes");
+  revalidarOperacionVenta();
+  return {};
+}
+
+// Cambiar la línea del marco de un par ya vendido (por ejemplo de Esencial
+// a Premium o Colección Especial). El cobro del marco en la venta se ajusta
+// al precio de lista de esa línea, o al que se escriba; lo abonado se
+// mantiene y el saldo se recalcula.
+export async function cambiarMarcoOT(_estado: { error?: string }, formData: FormData): Promise<{ error?: string }> {
+  let perfil;
+  try {
+    perfil = await requerirPerfil({ roles: ["admin", "ventas"], suscripcion: true });
+  } catch (e) {
+    if (e instanceof SinPermiso) return { error: e.message };
+    throw e;
+  }
+  const { supabase, tenantId } = perfil;
+  const id = String(formData.get("ot_id") ?? "");
+  const revision = String(formData.get("revision") ?? "");
+  const par = Number(formData.get("par"));
+  const nivel = String(formData.get("nivel") ?? "");
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
+      !Number.isFinite(Date.parse(revision)) || (par !== 1 && par !== 2)) {
+    return { error: "La solicitud de cambio de marco no es válida." };
+  }
+  if (!esNivelMarco(nivel)) return { error: "Elige la línea del marco." };
+
+  const { data: tenant, error: errorTenant } = await supabase
+    .from("tenants").select("recargos_marcos").eq("id", tenantId).single();
+  if (errorTenant) return { error: "No se pudieron leer los precios de los marcos. Intenta de nuevo." };
+  const tarifas = leerRecargosMarcos(tenant?.recargos_marcos);
+  if (!nivelesMarcoDisponibles(tarifas).some((n) => n.id === nivel)) {
+    return { error: "Esa línea de marco no está habilitada en Precios." };
+  }
+  const precioLista = precioListaMarco(nivel, tarifas);
+  const precio = precioCobradoCambio(String(formData.get("precio") ?? ""), precioLista);
+  if (typeof precio !== "number") return { error: precio.error };
+
+  const { error } = await supabase.rpc("cambiar_marco_ot", {
+    p_ot: id,
+    p_par: par,
+    p_revision: revision,
+    p_marco: { linea: nombreNivelMarco(nivel), precio: String(precio), precio_lista: String(precioLista) },
+    p_motivo: String(formData.get("motivo") ?? "").trim().slice(0, 200) || null,
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath(`/ot/${id}`);
+  revalidatePath("/ot");
+  revalidatePath("/laboratorio");
+  revalidatePath("/ventas");
+  revalidatePath("/cobros");
   revalidatePath("/caja");
   revalidatePath("/reportes");
   revalidarOperacionVenta();
