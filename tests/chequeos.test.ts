@@ -193,3 +193,11 @@ it("cobra cada marco vendido a su costo de Inventario y deja la compra de stock 
   expect(conStock).toMatchObject({ coberturaMarcos: 14_000, compraStock: 366_000, gastosPagados: 380_000,
     proyectado: sinCompras.proyectado, repartoPendiente: sinCompras.repartoPendiente });
 });
+
+it("no suma comisión de vendedora en una sede del chequeo marcada con 0%", () => {
+  const sinIsadora = { ...sede("b"), comision_vendedora_pct: 0 };
+  const resumen = resumirChequeo([sede("a"), sinIsadora], [],
+    [venta("a", 100_000, 100_000), venta("b", 50_000, 50_000)], 0, 0, 0, 10);
+  expect(resumen.comisionVentas).toBe(10_000);
+  expect(resumen.filas.map(f => f.comisionVentas)).toEqual([10_000, 0]);
+});

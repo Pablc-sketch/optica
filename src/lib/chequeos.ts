@@ -105,7 +105,10 @@ export function resumirChequeo(
       const tasa = comisionChequeoPct / 100;
       const anterior = Math.round(baseComisionAcumulada * tasa);
       const consultas = totalConsultas(operaciones.flatMap(v => v.venta_items ?? []));
-      baseComisionAcumulada += Math.max(0, numeros.vendido - consultas);
+      // Una sede con 0% de comisión (Isadora no vendió ahí) no suma a la base
+      // del chequeo, aunque el chequeo tenga su propio porcentaje.
+      const sinVendedora = Number(sede.comision_vendedora_pct) === 0;
+      if (!sinVendedora) baseComisionAcumulada += Math.max(0, numeros.vendido - consultas);
       comisionVentas = Math.round(baseComisionAcumulada * tasa) - anterior;
     }
     return {
