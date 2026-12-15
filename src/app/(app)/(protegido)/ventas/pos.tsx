@@ -15,7 +15,7 @@ import { useAtencionesParaVenta } from "@/lib/offline/use-atenciones";
 import { nivelesMarcoDisponibles, nivelesMarcoInventarioGlobal, nombreNivelMarco, NIVELES_MARCO, type NivelMarco, type RecargosMarcos } from "@/lib/niveles-marco";
 import { lineaRecargo, precioListaMarco } from "@/lib/recargos-venta";
 import { MAX_PARES } from "@/lib/venta-normalizar";
-import { resolverContextoVenta } from "@/lib/contexto-venta";
+import { operativoAlCobrar, resolverContextoVenta } from "@/lib/contexto-venta";
 import { calcularPrecioAcordado, faltaPacienteParaGuardar, quitarHuerfanos, repartirDescuento } from "@/lib/carrito";
 import { abonoMinimoDe, tasaDelMedio } from "@/lib/abono-minimo";
 import { montoAbono, montosSugeridosAbono } from "@/lib/monto-abono";
@@ -739,7 +739,7 @@ export default function PuntoDeVenta({
   sucursalId: string | null;
   vendedorId: string | null;
   recetasPorPaciente: Record<string, RecetaResumen | undefined>;
-  operativos: { id: string; nombre: string; fecha: string; fecha_entrega_estimada: string | null; costo_marco_unitario?: number }[];
+  operativos: { id: string; nombre: string; fecha: string; fecha_fin?: string | null; fecha_entrega_estimada: string | null; costo_marco_unitario?: number }[];
   operativoInicial?: string;
   pacienteInicial?: string;
   sugerirOperativoPorReceta?: boolean;
@@ -1141,7 +1141,7 @@ export default function PuntoDeVenta({
       ventaId,
       fecha: new Date().toISOString(),
       pacienteId: pacienteId || null,
-      operativoId: operativoId || null,
+      operativoId: operativoAlCobrar(operativoId, sugerirOperativoPorReceta ? receta?.operativo_id : null, operativos, hoyEnChile()),
       recetaId: recetaPacienteId ?? null,
       sucursalId,
       items: lineasCobro.map((l) => ({
@@ -1206,7 +1206,7 @@ export default function PuntoDeVenta({
     setMensaje(null);
     const venta = armarVenta();
 
-    if (operativoId || !navigator.onLine) {
+    if (venta.operativoId || !navigator.onLine) {
       guardarEnEquipo(venta);
       setGuardando(false);
       return;

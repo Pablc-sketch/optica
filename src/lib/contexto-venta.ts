@@ -40,3 +40,24 @@ export function rutaVentaReceta(recetaId: string, operativoId?: string | null): 
   if (operativoId) params.set("op", operativoId);
   return `/ventas?${params}`;
 }
+
+// Red de seguridad al cobrar (caso Patricio Muñoz, El Labrador 28-11-2026):
+// la venta quedó sin operativo aunque su receta era de ese operativo y se
+// cobró el mismo día, así que no salió en la lista de compradores que se
+// le manda a la dirigente. Si al cobrar no hay operativo elegido, pero la
+// receta del paciente es de un operativo que se está haciendo HOY, la
+// venta queda en ese operativo. Una venta en la sucursal días después,
+// con una receta antigua de operativo, sigue siendo particular.
+export function operativoAlCobrar(
+  operativoElegido: string | null | undefined,
+  operativoReceta: string | null | undefined,
+  operativos: { id: string; fecha: string; fecha_fin?: string | null }[],
+  hoy: string
+): string | null {
+  if (operativoElegido) return operativoElegido;
+  if (!operativoReceta) return null;
+  const op = operativos.find((o) => o.id === operativoReceta);
+  if (!op) return null;
+  const fin = op.fecha_fin && op.fecha_fin > op.fecha ? op.fecha_fin : op.fecha;
+  return hoy >= op.fecha && hoy <= fin ? op.id : null;
+}

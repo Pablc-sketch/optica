@@ -59,7 +59,7 @@ export default async function VentasPage({ searchParams }: { searchParams: Promi
     // planificados/realizados más recientes primero.
     supabase
       .from("operativos")
-      .select("id, nombre, fecha, fecha_entrega_estimada, costo_marco_unitario")
+      .select("id, nombre, fecha, fecha_fin, fecha_entrega_estimada, costo_marco_unitario")
       .in("estado", ["planificado", "realizado"]).is("archivado_en", null)
       .order("fecha", { ascending: false }),
     receta ? supabase.from("recetas").select("*").eq("id", receta).eq("tenant_id", tenantId).maybeSingle() : null,
