@@ -26,6 +26,7 @@ import { saldosReparto } from '@/lib/datos-reparto-disponible';
 import type { Chequeo } from '@/lib/chequeos';
 import CajaHistorial from '@/components/caja-historial';
 import SueldosGlobales from '@/components/sueldos-globales';
+import PagoFidesSinOperativo from '@/components/pago-fides-sin-operativo';
 export const dynamic = 'force-dynamic';
 const campo = 'w-full min-w-0 rounded-xl border px-3 py-2.5';
 const vistas = [['resumen', 'Resumen'], ['sueldos', 'Sueldos globales'], ['gastos', 'Gastos'], ['movimientos', 'Movimientos'], ['pendientes', 'Pendientes'], ['cuadrar', 'Cuadrar']] as const;
@@ -198,6 +199,10 @@ export default async function Caja({ searchParams }: {
       {pendientesFiltrados.length===0 && <p className="mt-3 text-sm">Sin pagos ni ahorro pendientes.</p>}
       {pendientesFiltrados.map(o=><Link key={o.operativoId} href={`/operativos/${o.operativoId}/cierre`} className="mt-3 block rounded-xl border p-3"><b>{o.nombre}</b><p className="text-xs text-tinta-suave">{fechaLegible(o.fecha)}</p><dl className="mt-2 grid grid-cols-2 gap-2 text-sm">{[['Laboratorio',o.fides],['Marcos',o.marcos],['Gastos',o.gastos]].map(([n,m])=><div key={n} className="flex justify-between gap-2"><dt>{n}</dt><dd className="tabular-nums">{clp(Number(m))}</dd></div>)}</dl></Link>)}
       </section>
+      {!operativoId && (pendientes.sinOperativo?.ots.length ?? 0) > 0 && <section id="sin-operativo" className="scroll-mt-6 rounded-2xl bg-white p-4 shadow-sm"><h2 className="text-lg font-bold">Órdenes sin operativo · Laboratorio {clp(pendientes.sinOperativo!.total)}</h2>
+        <p className="mt-1 text-sm text-tinta-suave">Cristales por pagar a Fides de ventas que no están en ningún operativo.</p>
+        <ul>{pendientes.sinOperativo!.ots.map(ot => <PagoFidesSinOperativo key={ot.otId} ot={ot} hoy={fecha} />)}</ul>
+      </section>}
       <div className="flex flex-wrap gap-4 px-1 text-sm">
         <Link href={piloto ? "/reportes" : "/pagos/revisar"} className="underline">Ahorro registrado · {clp((retiros.data ?? []).filter(r => r.persona === 'ahorro').reduce((s, r) => s + r.monto, 0))}</Link>
         <Link href="/reportes" className="underline">Reportes</Link>

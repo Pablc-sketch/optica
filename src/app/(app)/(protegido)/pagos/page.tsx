@@ -13,7 +13,7 @@ export default async function Pagos({ searchParams }: { searchParams: Promise<{ 
   const { ver } = await searchParams;
   const vista = VISTAS.find((v) => v.clave === ver) ?? VISTAS[0];
   if (vista.clave !== "costos") redirect("/caja#reparto");
-  const { resumen, error, sinAsignar } = await cargarPendientes(supabase);
+  const { resumen, error, sinAsignar, sinOperativo } = await cargarPendientes(supabase);
   const filas = resumen.operativos.filter((o) => o[vista.clave] > 0);
   return <div className="mx-auto flex max-w-2xl flex-col gap-4">
     <Link href="/gastos" className="rounded-xl bg-emerald-800 p-4 text-center font-bold text-white">Gastos: saldar pendientes o vincular pagos anteriores →</Link>
@@ -28,7 +28,11 @@ export default async function Pagos({ searchParams }: { searchParams: Promise<{ 
       <p className="text-3xl font-bold tabular-nums">{clp(resumen[vista.clave])}</p>
       {sinAsignar && <Link href="/reportes" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Hay retiros sin operativo. Revísalos antes de volver a pagar →</Link>}
       {vista.clave === "costos" && <p className="text-sm text-tinta-suave">Sin pago registrado. Revisa el historial antes de registrar un pago antiguo.</p>}
-      {filas.length === 0 && <p className="rounded-xl bg-emerald-50 p-4">Sin pendientes</p>}
+      {sinOperativo.total > 0 && <Link href="/caja?ver=pendientes#sin-operativo" className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
+        <span><b className="block">Órdenes sin operativo</b><span className="text-sm text-tinta-suave">Cristales por pagar a Fides · {sinOperativo.ots.length} {sinOperativo.ots.length === 1 ? "orden" : "órdenes"}</span></span>
+        <b className="tabular-nums">{clp(sinOperativo.total)} →</b>
+      </Link>}
+      {filas.length === 0 && sinOperativo.total === 0 && <p className="rounded-xl bg-emerald-50 p-4">Sin pendientes</p>}
       {filas.map((o) => <Link key={o.operativoId} href={`/operativos/${o.operativoId}/cierre#${vista.clave}`} className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
         <span><b className="block">{o.nombre}</b><span className="text-sm text-tinta-suave">{fechaLegible(o.fecha)}</span></span>
         <b className="tabular-nums">{clp(o[vista.clave])} →</b>

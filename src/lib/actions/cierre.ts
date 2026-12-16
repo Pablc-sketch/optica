@@ -11,6 +11,8 @@ import { leerTodas } from "@/lib/leer-todas";
 import { idPagoCosto } from "@/lib/id-pago";
 import { contarLentesYMarcos, type VentaChequeo } from "@/lib/chequeos";
 import { montoCaja } from "@/lib/caja-fuentes";
+import { desglosarCostos } from "@/lib/costo-venta";
+import { descripcionPagoFidesOT, type VentaSinOperativo } from "@/lib/fides-sin-operativo";
 
 type Resultado = { ok: boolean; error?: string };
 
@@ -231,4 +233,49 @@ export async function guardarPagoCostosChequeo(_: { error?: string }, datos: For
   const resultado = await registrarPagosChequeo(chequeoId, inputs);
   if (!resultado.ok) return { error: resultado.error };
   redirect(`/caja?chequeo=${chequeoId}&guardado=1#costos`);
+}
+
+// Pago a Fides de los cristales de una orden cuya venta no tiene operativo.
+// Queda como gasto sin operativo "Fides · OT <folio>"; el saldo se calcula
+// en el servidor con el mismo costo que muestra Caja.
+export async function registrarPagoFidesSinOperativo(input: {
+  otId: string; monto: number; caja: "efectivo" | "digital" | "personal"; pagadoEsperado: number; fecha?: string;
+}): Promise<Resultado> {
+  let ctx;
+  try { ctx = await admin(); } catch (e) {
+    if (e instanceof SinPermiso) return { ok: false, error: e.message };
+    throw e;
+  }
+  if ((input.fecha && (!fechaValidaDocumento(input.fecha) || input.fecha > hoyEnChile())) || !UUID.test(input.otId)
+    || !Number.isSafeInteger(input.monto) || input.monto <= 0 || !Number.isSafeInteger(input.pagadoEsperado) || input.pagadoEsperado < 0
+    || !["digital", "efectivo", "personal"].includes(input.caja)) return { ok: false, error: "Pago inválido." };
+  const ventas = await leerTodas((a, b) => ctx.supabase.from("ventas").select(`id, fecha, operativo_id, venta_items!inner (cantidad, descripcion, cristal_slot, ot_id,
+      ordenes_trabajo:ot_id (id, folio, estado, costo_laboratorio, costo_laboratorio_2, tipo_lente, tratamiento, tipo_lente_2, tratamiento_2))`)
+    .eq("tenant_id", ctx.tenantId).eq("anulada", false).is("operativo_id", null).eq("venta_items.ot_id", input.otId).order("id").range(a, b));
+  if (ventas.error) return { ok: false, error: "No se pudo calcular el costo." };
+  const filas = (ventas.data ?? []) as unknown as VentaSinOperativo[];
+  const folio = filas.flatMap(v => v.venta_items ?? []).map(i => Array.isArray(i.ordenes_trabajo) ? i.ordenes_trabajo[0] : i.ordenes_trabajo)
+    .find(o => o?.id === input.otId)?.folio;
+  if (folio === undefined) return { ok: false, error: "La orden no está en una venta sin operativo." };
+  const descripcion = descripcionPagoFidesOT(folio);
+  const pagos = await leerTodas((a, b) => ctx.supabase.from("gastos_globales").select("id, descripcion, monto")
+    .eq("tenant_id", ctx.tenantId).is("operativo_id", null).eq("descripcion", descripcion).order("id").range(a, b));
+  if (pagos.error) return { ok: false, error: "No se pudieron leer los abonos." };
+  const yaPagado = (pagos.data ?? []).reduce((s, p) => s + p.monto, 0);
+  if (yaPagado !== input.pagadoEsperado) return { ok: false, error: "Los abonos cambiaron. Recarga antes de pagar." };
+  const costo = desglosarCostos(filas.flatMap(v => v.venta_items ?? [])
+    .filter(i => (Array.isArray(i.ordenes_trabajo) ? i.ordenes_trabajo[0] : i.ordenes_trabajo)?.id === input.otId)).totalCristales;
+  if (input.monto > Math.max(0, costo - yaPagado)) return { ok: false, error: "El saldo cambió. Recarga antes de pagar." };
+  const id = idPagoCosto(input.otId, "fides-sin-operativo", input.pagadoEsperado);
+  const { data: previo, error: previoError } = await ctx.supabase.from("gastos_globales").select("id, monto, caja, descripcion").eq("id", id).maybeSingle();
+  if (previoError) return { ok: false, error: "No se pudo comprobar el pago anterior." };
+  if (previo) return previo.descripcion === descripcion && previo.monto === input.monto && previo.caja === input.caja
+    ? { ok: true } : { ok: false, error: "Identificador de pago ya utilizado. Revisa los movimientos." };
+  const { error } = await ctx.supabase.from("gastos_globales").insert({
+    id, tenant_id: ctx.tenantId, operativo_id: null, fecha: input.fecha ?? hoyEnChile(), categoria: "otro", descripcion,
+    monto: input.monto, caja: input.caja, medio_pago: input.caja === "personal" ? null : input.caja === "efectivo" ? "efectivo" : "transferencia",
+  });
+  if (error) return { ok: false, error: "No se pudo registrar. Recarga y revisa los pagos antes de reintentar." };
+  for (const ruta of ["/caja", "/pagos", "/gastos", "/reportes", "/"]) revalidatePath(ruta);
+  return { ok: true };
 }

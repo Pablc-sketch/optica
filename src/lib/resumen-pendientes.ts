@@ -5,10 +5,13 @@ import { numerosDeOperativo } from "./cierre-operativo";
 import { contarLentesYMarcos, type VentaChequeo } from "./chequeos";
 import { pagadoCon, pendientesCostos, PREFIJO_FIDES, PREFIJO_MARCOS, pagosConAsignaciones } from "./pagos-operativo";
 import { resumirPorPagar, type OperativoPorPagar } from "./por-pagar";
+import { fidesSinOperativo, type VentaSinOperativo } from "./fides-sin-operativo";
+
+const OT_SIN_OPERATIVO = "id, folio, estado, costo_laboratorio, costo_laboratorio_2, tipo_lente, tratamiento, tipo_lente_2, tratamiento_2";
 
 // Incluye históricos y adelantos; los gastos no se presumen pagados por fecha.
 export async function cargarPendientes(supabase: Awaited<ReturnType<typeof createClient>>) {
-  const [ops, ventas, retiros, gastos, tenant, asignaciones, mesesSii, pagosSii] = await Promise.all([
+  const [ops, ventas, retiros, gastos, tenant, asignaciones, mesesSii, pagosSii, ventasSinOp, pagosSinOp] = await Promise.all([
     leerTodas((a, b) => supabase.from("operativos").select("*").order("id").range(a, b)),
     leerTodas((a, b) => supabase.from("ventas").select(`id, operativo_id, total, pagos_abonos (monto, medio_pago),
       venta_items (producto_id, cantidad, precio_unitario, descuento, descripcion, cristal_slot,
@@ -21,8 +24,14 @@ export async function cargarPendientes(supabase: Awaited<ReturnType<typeof creat
     leerTodas((a,b) => supabase.from("gastos_asignaciones").select("id,gasto_id,operativo_id,clave,monto,anulado_en").order("id").range(a,b)),
     leerTodas((a,b) => supabase.from("impuestos_mensuales").select("periodo,total_declarado").order("periodo").range(a,b)),
     leerTodas((a,b) => supabase.from("impuestos_pagos").select("id,periodo,gastos_globales:gasto_id(monto)").is("anulado_en",null).order("id").range(a,b)),
+    // Órdenes de ventas sin operativo: sus cristales también se le deben a Fides.
+    leerTodas((a, b) => supabase.from("ventas").select(`id, fecha, venta_items (cantidad, descripcion, cristal_slot,
+      ordenes_trabajo:ot_id (${OT_SIN_OPERATIVO}))`).eq("anulada", false).is("operativo_id", null).order("id").range(a, b)),
+    leerTodas((a, b) => supabase.from("gastos_globales").select("id, descripcion, monto").is("operativo_id", null)
+      .like("descripcion", `${PREFIJO_FIDES}%`).order("id").range(a, b)),
   ]);
-  const error = ops.error ?? ventas.error ?? retiros.error ?? gastos.error ?? tenant.error ?? asignaciones.error ?? mesesSii.error ?? pagosSii.error;
+  const error = ops.error ?? ventas.error ?? retiros.error ?? gastos.error ?? tenant.error ?? asignaciones.error ?? mesesSii.error ?? pagosSii.error
+    ?? ventasSinOp.error ?? pagosSinOp.error;
   const lista: OperativoPorPagar[] = [];
   if (!error) for (const op of ops.data ?? []) {
     if (op.pagos_saldados_en || op.estado === "cancelado") continue;
@@ -51,6 +60,10 @@ export async function cargarPendientes(supabase: Awaited<ReturnType<typeof creat
     },0);
     return s+Math.max(0,m.total_declarado-pagado);
   },0);
-  return { impuestosPendientes, resumen: resumirPorPagar(lista), detalle: lista, error,
+  const sinOperativo: ReturnType<typeof fidesSinOperativo> = error ? { ots: [], total: 0 }
+    : fidesSinOperativo((ventasSinOp.data ?? []) as unknown as VentaSinOperativo[], pagosSinOp.data ?? []);
+  const base = resumirPorPagar(lista);
+  const resumen = { ...base, fides: base.fides + sinOperativo.total, costos: base.costos + sinOperativo.total, total: base.total + sinOperativo.total };
+  return { impuestosPendientes, resumen, detalle: lista, error, sinOperativo,
     sinAsignar: (retiros.data ?? []).some((r) => !r.operativo_id && !r.chequeo_id && r.monto !== 0) };
 }
