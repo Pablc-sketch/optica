@@ -155,3 +155,32 @@ describe("a dónde se va la venta", () => {
     expect(rangoIva(80000, 595000, true).conCredito).toBe(80000);
   });
 });
+
+import { porSede, ventaConIva } from "../src/lib/caja-simple";
+describe("por qué no se gana más: por sede y con el IVA corregido", () => {
+  const n = { vendido: 1000000, cobrado: 700000, porCobrar: 300000, utilidad: 320000, iva: 159664, comisionVentas: 40000,
+    filas: [{ desglose: { totalCristales: 300000, totalArmazones: 100000, totalOtros: 0 }, comisionTarjeta: 20000,
+              sede: { id: "a", nombre: "Lonquén" }, pacientes: 20, ventas: 8, vendido: 800000, utilidad: 300000 },
+            { desglose: { totalCristales: 50000, totalArmazones: 20000, totalOtros: 0 }, comisionTarjeta: 5000,
+              sede: { id: "b", nombre: "Club" }, pacientes: 10, ventas: 0, vendido: 200000, utilidad: 40000 }] };
+  it("sin F29, la utilidad usa el IVA menos el crédito de Fides y marcos", () => {
+    const r = ventaConIva(n, false);
+    expect(r.iva).toMatchObject({ lentia: 159664, credito: 75042, conCredito: 84622 });
+    expect(r.venta.utilidad).toBe(235378);
+    expect(r.venta.partes.reduce((s, p) => s + p.monto, 0)).toBe(1000000);
+  });
+  it("con F29 declarado, usa el IVA declarado tal cual", () => {
+    expect(ventaConIva(n, true).venta.utilidad).toBe(320000 - 159664);
+  });
+  it("cada sede lleva su parte del IVA y la suma calza con el chequeo más los gastos compartidos", () => {
+    const s = ventaConIva(n, false).sedes;
+    expect(s).toEqual([
+      { id: "a", nombre: "Lonquén", fecha: null, pacientes: 20, ventas: 8, vendido: 800000, utilidad: 232302, compran: 40, ticket: 100000 },
+      { id: "b", nombre: "Club", fecha: null, pacientes: 10, ventas: 0, vendido: 200000, utilidad: 23076, compran: 0, ticket: null },
+    ]);
+    expect(s.reduce((t, x) => t + x.utilidad, 0) - 20000).toBe(235378);
+  });
+  it("una sede sin ventas no divide por cero", () => {
+    expect(porSede({ ...n, filas: [{ ...n.filas[1], vendido: 0 }] }, 0)[0]).toMatchObject({ utilidad: 40000, ticket: null });
+  });
+});
