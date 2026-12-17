@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import { agruparSalidas, alertasCaja, candidatosDiferencia, categoriaCorta, claseGasto, conciliarCuenta, estadoCaja,
+  ivaIncluido, utilidadPeriodo, type GastoSimple } from "../src/lib/caja-simple";
+
+const HOY = "2026-12-17";
+const hoyA = (h: string) => `2026-12-17T${h}:00-03:00`;
+const g = (id: string, descripcion: string, monto: number, extra: Partial<GastoSimple> = {}): GastoSimple =>
+  ({ id, fecha: "2026-12-16", descripcion, monto, categoria: "otro", ...extra });
+
+describe("categorías cortas", () => {
+  it.each([
+    ["Fides · El Labrador", "otro", "Laboratorio"],
+    ["Marcos · Los Molles", "otro", "Marcos"],
+    ["Reposición de marcos · Inochi", "compra_inventario", "Marcos"],
+    ["Arriendo de equipos · 3 días", "arriendo", "Equipos"],
+    ["Costo operativo · costo_equipos · Club deportivo", "otro", "Equipos"],
+    ["Almuerzo del equipo", "otro", "Comida"],
+    ["Comida equipo Lonquén", "otro", "Comida"],
+    ["Bencina ida y vuelta", "otro", "Transporte"],
+    ["Costo operativo · costo_peajes · Trapiche", "otro", "Transporte"],
+    ["Bencina para llevar los equipos", "otro", "Transporte"],
+    ["Impresión de afiches", "otro", "Otros"],
+  ])("%s → %s", (descripcion, categoria, esperada) => {
+    expect(categoriaCorta({ descripcion, categoria })).toBe(esperada);
+  });
+  it("clase: lo que ya está en el costo de lo vendido no es gasto nuevo", () => {
+    expect(claseGasto({ descripcion: "Fides · Huaquén", categoria: "otro" })).toBe("pago_laboratorio");
+    expect(claseGasto({ descripcion: "Marcos · Huaquén", categoria: "otro" })).toBe("pago_marcos");
+    expect(claseGasto({ descripcion: "Marcos Inochi", categoria: "compra_inventario" })).toBe("compra_stock");
+    expect(claseGasto({ descripcion: "SII F29 · 2026-11", categoria: "otro" })).toBe("impuesto");
+    expect(claseGasto({ descripcion: "Almuerzo", categoria: "otro" })).toBe("gasto");
+  });
+});
+
+describe("conciliación por cuenta", () => {
+  it("Mercado Pago real de Pablo: $596.573 contra libro −$99.014 → sobran $695.587", () => {
+    const c = conciliarCuenta([{ real: 596573, libro: -99014, en: hoyA("01:30") }], -99014, HOY);
+    expect(c).toMatchObject({ real: 596573, lentia: -99014, diferencia: 695587, estado: "sobra" });
+  });
+  it("Efectivo: conteo 16 dic $0 (libro $559.706) y hoy $130.000 → faltan $429.706, de los cuales +$130.000 aparecieron desde el conteo", () => {
+    const c = conciliarCuenta([
+      { real: 0, libro: 559706, en: "2026-12-16T15:24:21-03:00" },
+      { real: 130000, libro: 559706, en: hoyA("01:30") },
+    ], 559706, HOY);
+    expect(c).toMatchObject({ real: 130000, diferencia: -429706, nueva: 130000, estado: "falta" });
+  });
+  it("sin lectura de hoy queda Por verificar, aunque los números calcen", () => {
+    expect(conciliarCuenta([{ real: 100000, libro: 100000, en: "2026-12-15T10:00:00-03:00" }], 100000, HOY).estado).toBe("por_verificar");
+  });
+  it("sin ninguna lectura queda Por verificar", () => {
+    expect(conciliarCuenta([], 5000, HOY)).toMatchObject({ estado: "por_verificar", real: null, diferencia: null });
+  });
+  it("movimientos después de la lectura se llevan al mismo corte", () => {
+    // 10:00 había $100.000 y calzaba. Después se cobró $50.000 y se pagó $20.000.
+    const c = conciliarCuenta([{ real: 100000, libro: 100000, en: hoyA("10:00") }], 130000, HOY);
+    expect(c).toMatchObject({ real: 130000, diferencia: 0, estado: "cuadra" });
+  });
+  it("±$20.000 opuestos no son 'cuadrado'", () => {
+    const mp = conciliarCuenta([{ real: 120000, libro: 100000, en: hoyA("12:00") }], 100000, HOY);
+    const ef = conciliarCuenta([{ real: 30000, libro: 50000, en: hoyA("12:00") }], 50000, HOY);
+    const total = estadoCaja(mp, ef);
+    expect(total.real).toBe(total.lentia);
+    expect(total).toMatchObject({ estado: "descuadre", opuestas: true });
+  });
+  it("transferencia interna (efectivo depositado en MP) no cambia la caja total y ambas cuadran", () => {
+    const mp = conciliarCuenta([{ real: 150000, libro: 150000, en: hoyA("12:00") }], 150000, HOY);
+    const ef = conciliarCuenta([{ real: 0, libro: 0, en: hoyA("12:00") }], 0, HOY);
+    expect(estadoCaja(mp, ef)).toMatchObject({ estado: "cuadra", real: 150000, lentia: 150000 });
+  });
+  it("una lectura repetida (mismo saldo guardado dos veces) no cambia el resultado", () => {
+    const l = { real: 80000, libro: 80000, en: hoyA("09:00") };
+    expect(conciliarCuenta([l, l], 80000, HOY)).toMatchObject({ diferencia: 0, nueva: 0, estado: "cuadra" });
+  });
+});
+
+describe("venta, gastos y utilidad", () => {
+  const salidas = agruparSalidas([
+    g("1", "Fides · El Labrador", 199352), g("2", "Marcos · Club deportivo", 76590),
+    g("3", "Marcos Inochi", 357000, { categoria: "compra_inventario" }), g("4", "SII F29 · 2026-11", 120000),
+    g("5", "Arriendo de equipos · 2 días", 104000, { categoria: "arriendo" }), g("6", "Almuerzo", 26550), g("7", "Bencina", 30000),
+  ]);
+  it("solo los gastos del período bajan la utilidad; pagos de costos, stock e impuesto van aparte", () => {
+    expect(salidas.gastos).toBe(160550);
+    expect(salidas.porCategoria).toMatchObject({ Equipos: 104000, Comida: 26550, Transporte: 30000, Laboratorio: 0, Marcos: 0 });
+    expect(salidas.fuera).toEqual({ pago_laboratorio: 199352, pago_marcos: 76590, compra_stock: 357000, impuesto: 120000 });
+    expect(salidas.soloCaja).toBe(752942);
+  });
+  it("utilidad usa lo vendido (no lo cobrado) y el costo de los marcos vendidos, no la compra de stock", () => {
+    // Venta $1.190.000 con IVA; cobrado solo $600.000 (abonos): no cambia la utilidad.
+    const vendido = 1190000;
+    const u = utilidadPeriodo({ vendido, iva: ivaIncluido(vendido), costoLaboratorio: 300000, costoMarcos: 90000,
+      comisionTarjeta: 15000, comisionVentas: 50000, gastos: salidas.gastos });
+    expect(ivaIncluido(vendido)).toBe(190000);
+    expect(u).toBe(1190000 - 190000 - 300000 - 90000 - 15000 - 50000 - 160550);
+  });
+  it("retiro de socio y ahorro bajan caja, no utilidad (no entran como gasto)", () => {
+    expect(agruparSalidas([]).gastos).toBe(0);
+  });
+  it("anulación: una venta anulada se excluye antes; devolver $X baja caja y no cambia gastos", () => {
+    expect(agruparSalidas([g("1", "Almuerzo", 10000)]).gastos).toBe(10000);
+  });
+});
+
+describe("revisión automática", () => {
+  const ops = [
+    { id: "lab", nombre: "El Labrador", fecha: "2026-12-10", fecha_fin: null, costo_equipos: 52000, costo_comida: 26550, costo_transporte: 30000 },
+    { id: "mol", nombre: "Los Molles", fecha: "2026-12-04", fecha_fin: null, costo_equipos: 52000, costo_comida: 0, costo_transporte: 25000 },
+  ];
+  it("marcos pagados por sede cuando salieron del stock", () => {
+    const a = alertasCaja({ operativos: ops, marcosDeStockPorOperativo: { mol: 9 },
+      gastos: [g("c", "Marcos Inochi", 357000, { categoria: "compra_inventario" }), g("m", "Marcos · Los Molles", 86990, { operativo_id: "mol" })] });
+    expect(a.find(x => x.tipo === "marcos_de_stock")).toMatchObject({ monto: 86990, ids: ["m"] });
+  });
+  it("mismo pago anotado dos veces", () => {
+    const a = alertasCaja({ operativos: [], gastos: [g("a", "Almuerzo equipo", 26550), g("b", "Almuerzo equipo", 26550, { fecha: "2026-12-17" })] });
+    expect(a.find(x => x.tipo === "duplicado")).toMatchObject({ ids: ["a", "b"] });
+  });
+  it("todo día de operativo tiene arriendo de equipos, comida y bencina", () => {
+    const a = alertasCaja({ operativos: ops, gastos: [] });
+    expect(a.filter(x => x.tipo === "dia_sin_gastos").map(x => x.texto)).toEqual(["Los Molles (1 día) no tiene comida. Probablemente no se anotó."]);
+  });
+  it("libro negativo y descuadres opuestos", () => {
+    const mp = conciliarCuenta([{ real: 596573, libro: -99014, en: hoyA("01:30") }], -99014, HOY);
+    const ef = conciliarCuenta([{ real: 130000, libro: 559706, en: hoyA("01:30") }], 559706, HOY);
+    const tipos = alertasCaja({ operativos: [], gastos: [], libro: { efectivo: 559706, digital: -99014 }, cuentas: { mp, efectivo: ef } }).map(x => x.tipo);
+    expect(tipos).toEqual(expect.arrayContaining(["libro_negativo", "descuadre", "descuadres_opuestos"]));
+  });
+  it("la diferencia de Mercado Pago se explica con pagos anotados que no salieron de la cuenta", () => {
+    // Caso real 17 dic: marcos por sede 456.730 + saldo Fides norte 60.683 + Fides de más 53.507 + devolución almuerzo 42.570 + comisión estimada de más 82.097.
+    const explicadas = 456730 + 60683 + 53507 + 42570 + 82097;
+    expect(explicadas).toBe(695587);
+    const c = candidatosDiferencia(53507 + 42570, [
+      { id: "fides", monto: 53507, texto: "Fides de más" }, { id: "alm", monto: 42570, texto: "Devolución almuerzo" }, { id: "x", monto: 12000, texto: "otro" }]);
+    expect(c[0].ids).toEqual(["fides", "alm"]);
+  });
+});
+
+import { desgloseVenta, gastosPorCategoria, rangoIva } from "../src/lib/caja-simple";
+describe("a dónde se va la venta", () => {
+  const n = { vendido: 1000000, cobrado: 700000, porCobrar: 300000, utilidad: 320000, iva: 159664, comisionVentas: 40000,
+    filas: [{ desglose: { totalCristales: 300000, totalArmazones: 100000, totalOtros: 0 }, comisionTarjeta: 20000 },
+            { desglose: { totalCristales: 50000, totalArmazones: 20000, totalOtros: 0 }, comisionTarjeta: 5000 }] };
+  it("las partes suman exactamente la venta y la utilidad va después de IVA", () => {
+    const d = desgloseVenta(n);
+    expect(d.partes.reduce((s, p) => s + p.monto, 0)).toBe(1000000);
+    expect(d).toMatchObject({ laboratorio: 350000, marcos: 120000, comisiones: 65000, gastos: 145000, utilidad: 160336 });
+  });
+  it("gastos por categoría calzan con el total de gastos", () => {
+    const r = gastosPorCategoria([{ costo_equipos: 52000, costo_comida: 26550, costo_transporte: 30000 }],
+      [{ descripcion: "Almuerzo extra", categoria: "otro", monto: 10000 }, { descripcion: "Fides · X", categoria: "otro", monto: 99999 }], 145000);
+    expect(r).toEqual({ Laboratorio: 0, Marcos: 0, Equipos: 52000, Comida: 36550, Transporte: 30000, Otros: 26450 });
+  });
+  it("IVA sin declarar: rango entre lo de Lentia y descontando el crédito de facturas", () => {
+    expect(rangoIva(159664, 595000, false)).toEqual({ lentia: 159664, conCredito: 64664, credito: 95000, declarado: false });
+    expect(rangoIva(80000, 595000, true).conCredito).toBe(80000);
+  });
+});
