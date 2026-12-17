@@ -91,7 +91,7 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
   if (fidesSinConfirmar.length) alertas.push({ tipo: "fides_sin_confirmar", gravedad: "media",
     texto: `El costo de laboratorio de ${fidesSinConfirmar.length === 1 ? fidesSinConfirmar[0] : `${fidesSinConfirmar.length} sedes`} sale de las OT, no de lo que cobró Fides. Fides suele cobrar menos: confírmalo para que la utilidad sea real.` });
   if (iva && !iva.declarado && iva.credito > 0) alertas.push({ tipo: "iva_estimado", gravedad: "media",
-    texto: `El IVA (${Math.round(iva.lentia).toLocaleString("es-CL")}) está estimado sin descontar las facturas de Fides y marcos. Con ellas podría ser cerca de $${iva.conCredito.toLocaleString("es-CL")}. Anota el F29 del mes para usar el real.` });
+    texto: `El IVA de $${iva.lentia.toLocaleString("es-CL")} está estimado sin descontar las facturas de Fides y marcos. Con ellas podría ser cerca de $${iva.conCredito.toLocaleString("es-CL")}. Anota el F29 del mes para usar el real.` });
 
   const soloCaja = gastos.filter(g => g.fecha >= (chequeo?.desde ?? desde)).reduce((r, g) => {
     const c = claseGasto(g); if (c !== "gasto") r[c] = (r[c] ?? 0) + g.monto; return r; }, {} as Record<string, number>);

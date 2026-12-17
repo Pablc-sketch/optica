@@ -163,11 +163,11 @@ export function alertasCaja(d: {
   for (const g of [...d.gastos].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
     for (const delta of [0, -1]) {
       const f = new Date(Date.parse(g.fecha + "T12:00:00Z") + delta * 86400000).toISOString().slice(0, 10);
-      const previo = vistos.get(`${g.monto}|${normal(g.descripcion)}|${f}`);
-      if (previo) { alertas.push({ tipo: "duplicado", gravedad: "alta", monto: g.monto, ids: [previo.id, g.id],
-        texto: `"${g.descripcion}" por $${g.monto.toLocaleString("es-CL")} está anotado dos veces.` }); break; }
+      const previo = vistos.get(`${g.monto}|${normal(g.descripcion)}|${g.operativo_id ?? g.chequeo_id ?? ""}|${f}`);
+      if (previo) { alertas.push({ tipo: "duplicado", gravedad: "media", monto: g.monto, ids: [previo.id, g.id],
+        texto: `"${g.descripcion}" por $${g.monto.toLocaleString("es-CL")} aparece dos veces seguidas. ¿Es el mismo pago anotado dos veces?` }); break; }
     }
-    vistos.set(`${g.monto}|${normal(g.descripcion)}|${g.fecha}`, g);
+    vistos.set(`${g.monto}|${normal(g.descripcion)}|${g.operativo_id ?? g.chequeo_id ?? ""}|${g.fecha}`, g);
   }
 
   // 2. Marcos pagados por sede cuando salieron del stock: ya se pagaron al
