@@ -138,9 +138,9 @@ export async function actualizarSaldoPorReporte(tenant:string,opciones:{cierreAn
   }
   if(!opciones.cierreAnterior&&tareaVigente){
    const meta=validarMeta(await reporteJSON(`${BASE}/task/${r.tarea_id}`),collector,r.periodo_desde,r.periodo_hasta,r.tarea_id);
-   const estadoMP=typeof meta.status==='string'?meta.status.trim().toLowerCase():'';
+   const estadoMP=typeof meta.status==='string'?meta.status.trim().toLowerCase().replace(/-/g,'_'):'';
    const espera=r.solicitado_en?Date.now()-Date.parse(r.solicitado_en):0;
-   if(['pending','taken','processing','created','scheduled','data-ready','data_ready','in_progress','in-progress','queued'].includes(estadoMP)){
+   if(['pending','taken','processing','created','scheduled','data_ready','data_check_ready','in_progress','queued'].includes(estadoMP)){
     // Un reporte normal tarda minutos; si lleva más de 2 horas se pide otro.
     if(espera>120*60000){await guardar({tarea_id:null,estado:'error',error_codigo:'REPORTE_DEMORADO'});return {estado:'error',codigo:'REPORTE_DEMORADO'};}
     await guardar({estado:'preparando',error_codigo:null});return;}
