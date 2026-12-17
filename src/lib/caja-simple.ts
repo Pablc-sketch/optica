@@ -181,8 +181,10 @@ export function alertasCaja(d: {
         texto: `Pago de marcos de ${nombre.get(op) ?? "una sede"} por $${monto.toLocaleString("es-CL")}: esos marcos salieron del stock, que ya se pagó al comprarlo. ¿Salió de verdad esta plata?` });
   }
 
-  // 3. Más de un pago a laboratorio para la misma sede.
-  for (const [op, pagos] of agruparPor(d.gastos.filter(g => claseGasto(g) === "pago_laboratorio" && g.operativo_id), g => g.operativo_id!)) {
+  // 3. Más de un pago a laboratorio para la misma sede con la misma
+  // descripción. Una factura aparte (otro detalle) no es repetido.
+  for (const [, pagos] of agruparPor(d.gastos.filter(g => claseGasto(g) === "pago_laboratorio" && g.operativo_id), g => `${g.operativo_id}|${g.descripcion}`)) {
+    const op = pagos[0].operativo_id!;
     if (pagos.length > 1) alertas.push({ tipo: "laboratorio_repetido", gravedad: "media", ids: pagos.map(p => p.id), operativoId: op,
       monto: pagos.reduce((s, p) => s + p.monto, 0),
       texto: `${nombre.get(op) ?? "Una sede"} tiene ${pagos.length} pagos a laboratorio por $${pagos.reduce((s, p) => s + p.monto, 0).toLocaleString("es-CL")} en total. Revisa si es un abono y un saldo o el mismo pago dos veces.` });
