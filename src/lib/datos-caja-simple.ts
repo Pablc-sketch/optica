@@ -6,7 +6,7 @@ import { buscarAmbitoReparto, cargarCajaChequeo, COLUMNAS_CHEQUEO } from "./dato
 import { leerTodas } from "./leer-todas";
 import { restarDias } from "./fechas";
 import type { Chequeo } from "./chequeos";
-import { alertasCaja, claseGasto, conciliarCuenta, desgloseVenta, estadoCaja, gastosPorCategoria, rangoIva,
+import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
   type GastoSimple, type Lectura } from "./caja-simple";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
@@ -76,12 +76,15 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
       marcosDeStock[v.operativo_id] = (marcosDeStock[v.operativo_id] ?? 0) + it.cantidad;
   }
 
-  const venta = datos ? desgloseVenta(datos.n) : null;
+  // IVA: el declarado si existe; si no, el estimado descontando el crédito
+  // de las facturas de laboratorio y marcos (Lentia usa 19/119 de la venta).
+  const cuenta = datos ? ventaConIva(datos.n, Boolean(datos.sii?.declarado)) : null;
+  const venta = cuenta?.venta ?? null;
+  const iva = cuenta?.iva ?? null;
+  const sedesResultado = cuenta?.sedes ?? [];
+  const compartidos = Number((datos?.n as { gastosCompartidos?: number } | undefined)?.gastosCompartidos ?? 0);
   const delChequeo = gastos.filter(g => (g.operativo_id && ids.includes(g.operativo_id)) || (chequeo && g.chequeo_id === chequeo.id));
   const categorias = venta ? gastosPorCategoria(sedes as unknown as Record<string, unknown>[], delChequeo, venta.gastos) : null;
-  // Compras con factura del chequeo (laboratorio y marcos) para el rango de IVA.
-  const comprasConFactura = venta ? venta.laboratorio + venta.marcos : 0;
-  const iva = datos && venta ? rangoIva(venta.iva, comprasConFactura, Boolean(datos.sii?.declarado)) : null;
   const fidesSinConfirmar = sedes.filter(s => s.costo_fides_real == null).map(s => s.nombre);
 
   const alertas = alertasCaja({ gastos, operativos: sedes.map(s => ({ ...s, chequeo_id: chequeo?.id ?? null })),
@@ -91,11 +94,11 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
   if (fidesSinConfirmar.length) alertas.push({ tipo: "fides_sin_confirmar", gravedad: "media",
     texto: `El costo de laboratorio de ${fidesSinConfirmar.length === 1 ? fidesSinConfirmar[0] : `${fidesSinConfirmar.length} sedes`} sale de las OT, no de lo que cobró Fides. Fides suele cobrar menos: confírmalo para que la utilidad sea real.` });
   if (iva && !iva.declarado && iva.credito > 0) alertas.push({ tipo: "iva_estimado", gravedad: "media",
-    texto: `El IVA de $${iva.lentia.toLocaleString("es-CL")} está estimado sin descontar las facturas de Fides y marcos. Con ellas podría ser cerca de $${iva.conCredito.toLocaleString("es-CL")}. Anota el F29 del mes para usar el real.` });
+    texto: `El IVA no está declarado. Lentia lo calcula en $${iva.lentia.toLocaleString("es-CL")} sin descontar las facturas de Fides y marcos; aquí uso $${iva.conCredito.toLocaleString("es-CL")}, que sí las descuenta. Anota el F29 del mes para usar el real.` });
 
   const soloCaja = gastos.filter(g => g.fecha >= (chequeo?.desde ?? desde)).reduce((r, g) => {
     const c = claseGasto(g); if (c !== "gasto") r[c] = (r[c] ?? 0) + g.monto; return r; }, {} as Record<string, number>);
-  return { chequeo, chequeos, sedes, datos, venta, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja, gastos: delChequeo };
+  return { chequeo, chequeos, sedes, datos, venta, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja, gastos: delChequeo, sedesResultado, compartidos };
 }
 
 // Vista mensual: los chequeos que empezaron en el mes (con la misma cuenta
@@ -115,7 +118,7 @@ export async function cargarMesCaja(supabase: Cliente, tenantId: string, hoy: st
   for (const c of grupos.data as Chequeo[]) {
     const ambito = await buscarAmbitoReparto(supabase, tenantId, { chequeo: c.id });
     const datos = ambito ? await cargarCajaChequeo(supabase, tenantId, ambito.chequeo, ambito.sedes, hoy) : null;
-    filas.push({ chequeo: c, venta: datos ? desgloseVenta(datos.n) : null, ivaDeclarado: Boolean(datos?.sii?.declarado) });
+    filas.push({ chequeo: c, venta: datos ? ventaConIva(datos.n, Boolean(datos.sii?.declarado)).venta : null, ivaDeclarado: Boolean(datos?.sii?.declarado) });
   }
   // Lo de un gasto general que ya se asignó a una sede se cuenta en esa sede.
   const ids = (generales.data ?? []).map(g => g.id);

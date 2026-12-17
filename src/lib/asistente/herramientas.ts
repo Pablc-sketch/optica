@@ -320,7 +320,7 @@ export function crearHerramientas(
         hoy, chequeo: d.chequeo?.nombre ?? null,
         mercado_pago: d.cuentas ? cuenta(d.cuentas.mp) : null, efectivo: d.cuentas ? cuenta(d.cuentas.efectivo) : null,
         caja_total: d.cuentas?.total ?? null,
-        venta_del_chequeo: d.venta, gastos_por_categoria: d.categorias, iva: d.iva, fides_sin_confirmar: d.fidesSinConfirmar,
+        venta_del_chequeo: d.venta, por_sede: d.sedesResultado, gastos_compartidos: d.compartidos, gastos_por_categoria: d.categorias, iva: d.iva, fides_sin_confirmar: d.fidesSinConfirmar,
         alertas: d.alertas.map(a => ({ tipo: a.tipo, gravedad: a.gravedad, texto: a.texto, monto: a.monto })),
         posibles_explicaciones_mp: dif > 0 ? candidatosDiferencia(dif, salidas, 1000).slice(0, 5) : [],
         regla: "Sugiere con preguntas tipo «¿este pago de $X salió de verdad?». Opciones para el usuario: vincular a un gasto existente, crear gasto, es otra cosa, dejar pendiente. No registres nada.",

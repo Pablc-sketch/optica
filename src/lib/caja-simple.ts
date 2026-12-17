@@ -256,26 +256,53 @@ export function candidatosDiferencia(diferencia: number, movimientos: { id: stri
 // suma siempre cierra con la utilidad que muestra Lentia.
 export type ResumenVentaChequeo = {
   vendido: number; cobrado: number; porCobrar: number; utilidad: number; iva: number; comisionVentas: number;
-  filas: { desglose: { totalCristales: number; totalArmazones: number; totalOtros: number }; comisionTarjeta: number }[];
+  filas: { desglose: { totalCristales: number; totalArmazones: number; totalOtros: number }; comisionTarjeta: number;
+    sede?: { id: string; nombre: string; fecha?: string }; pacientes?: number; ventas?: number; vendido?: number; utilidad?: number }[];
 };
-export function desgloseVenta(n: ResumenVentaChequeo) {
+// ivaUsado: el IVA con que se calcula la utilidad. Si el mes no está
+// declarado conviene pasar el estimado con crédito (rangoIva().conCredito),
+// porque el de Lentia (19/119 de la venta) no descuenta las facturas.
+export function desgloseVenta(n: ResumenVentaChequeo, ivaUsado = n.iva) {
   const suma = (f: (x: ResumenVentaChequeo["filas"][number]) => number) => n.filas.reduce((s, x) => s + f(x), 0);
   const laboratorio = suma(f => f.desglose.totalCristales);
   const marcos = suma(f => f.desglose.totalArmazones);
   const otrosProductos = suma(f => f.desglose.totalOtros);
   const comisiones = suma(f => f.comisionTarjeta) + n.comisionVentas;
   const gastos = n.vendido - laboratorio - marcos - otrosProductos - comisiones - n.utilidad;
-  const utilidad = n.utilidad - n.iva; // después de IVA: la que de verdad queda
+  const utilidad = n.utilidad - ivaUsado; // después de IVA: la que de verdad queda
   const partes = [
     { clave: "laboratorio", titulo: "Laboratorio (Fides)", monto: laboratorio },
     { clave: "marcos", titulo: "Marcos vendidos", monto: marcos + otrosProductos },
-    { clave: "iva", titulo: "IVA", monto: n.iva },
+    { clave: "iva", titulo: "IVA", monto: ivaUsado },
     { clave: "comisiones", titulo: "Comisiones (tarjeta y venta)", monto: comisiones },
     { clave: "gastos", titulo: "Gastos del operativo", monto: gastos },
     { clave: "utilidad", titulo: "Utilidad", monto: utilidad },
   ].map(p => ({ ...p, pct: n.vendido > 0 ? Math.round(p.monto * 1000 / n.vendido) / 10 : 0 }));
   return { vendido: n.vendido, cobrado: n.cobrado, porCobrar: n.porCobrar, laboratorio, marcos: marcos + otrosProductos,
-    comisiones, gastos, iva: n.iva, utilidad, partes };
+    comisiones, gastos, iva: ivaUsado, utilidad, partes };
+}
+
+// Cada sede del chequeo con lo que dejó después de IVA (el IVA se reparte
+// según lo vendido) y por qué: pocos pacientes, poca compra o mucho costo.
+export function porSede(n: ResumenVentaChequeo, ivaUsado = n.iva) {
+  const filas = n.filas.filter(f => f.sede);
+  const vendidoTotal = filas.reduce((s, f) => s + (f.vendido ?? 0), 0);
+  const r = filas.map(f => {
+    const vendido = f.vendido ?? 0;
+    const iva = vendidoTotal > 0 ? Math.round(ivaUsado * vendido / vendidoTotal) : 0;
+    const pacientes = f.pacientes ?? 0;
+    const ventas = f.ventas ?? 0;
+    return { id: f.sede!.id, nombre: f.sede!.nombre, fecha: f.sede!.fecha ?? null, pacientes, ventas, vendido,
+      utilidad: (f.utilidad ?? 0) - iva,
+      compran: pacientes > 0 ? Math.round(ventas * 100 / pacientes) : null,
+      ticket: ventas > 0 ? Math.round(vendido / ventas) : null };
+  });
+  // El redondeo del reparto queda en la última sede para que la suma calce.
+  if (r.length) {
+    const repartido = r.reduce((s, x, i) => s + (filas[i].utilidad ?? 0) - x.utilidad, 0);
+    r[r.length - 1].utilidad -= ivaUsado - repartido;
+  }
+  return r;
 }
 
 // Gastos del operativo por categoría corta: lo planificado en la sede
@@ -306,4 +333,13 @@ export function gastosPorCategoria(
 export function rangoIva(ivaLentia: number, comprasConFactura: number, declarado: boolean) {
   const credito = declarado ? 0 : ivaIncluido(comprasConFactura);
   return { lentia: ivaLentia, conCredito: Math.max(0, ivaLentia - credito), credito, declarado };
+}
+
+// Una sola cuenta para Caja, Por mes y la IA: el IVA declarado si el mes
+// tiene F29; si no, el estimado con crédito de las facturas.
+export function ventaConIva(n: ResumenVentaChequeo, declarado: boolean) {
+  const bruto = desgloseVenta(n);
+  const iva = rangoIva(n.iva, bruto.laboratorio + bruto.marcos, declarado);
+  const usado = declarado ? iva.lentia : iva.conCredito;
+  return { venta: desgloseVenta(n, usado), iva, sedes: porSede(n, usado) };
 }

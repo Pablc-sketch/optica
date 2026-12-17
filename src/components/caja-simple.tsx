@@ -23,6 +23,10 @@ function Cuenta({ nombre, c, nota }: { nombre: string; c: CuentaConciliada; nota
   </div>;
 }
 
+function Alerta({ a }: { a: Datos["alertas"][number] }) {
+  return <li className={`rounded-xl p-2.5 ${a.gravedad === "alta" ? "bg-red-50" : "bg-amber-50"}`}>{a.texto}</li>;
+}
+
 export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
   const { cuentas, venta, chequeo } = d;
   const resumen = chequeo ? `/caja?ver=resumen&chequeo=${chequeo.id}` : "/caja?ver=resumen";
@@ -75,10 +79,25 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           </ul>
           {d.categorias && <p className="mt-3 text-xs text-slate-600">Gastos: {CATEGORIAS.filter(c => d.categorias![c] !== 0).map(c => `${c} ${clp(d.categorias![c])}`).join(" · ")}</p>}
           <p className="mt-2 text-xs text-slate-600">
-            {d.iva && !d.iva.declarado ? <>IVA estimado; con las facturas de Fides y marcos podría ser {clp(d.iva.conCredito)}. <Link className="underline" href="/impuestos">Anotar el real</Link>. </> : null}
+            {d.iva && !d.iva.declarado ? <>IVA estimado descontando las facturas de Fides y marcos (Lentia diría {clp(d.iva.lentia)}). <Link className="underline" href="/impuestos">Anotar el F29</Link>. </> : null}
             {d.fidesSinConfirmar.length ? <>Laboratorio según las OT en {d.fidesSinConfirmar.length} sede{d.fidesSinConfirmar.length > 1 ? "s" : ""}; {d.sedes.filter(s => s.costo_fides_real == null).slice(0, 3).map((s, i) => <span key={s.id}>{i ? ", " : ""}<Link className="underline" href={`/operativos/${s.id}/cierre`}>confirmar {s.nombre}</Link></span>)}.</> : null}
           </p>
         </div>
+        {d.sedesResultado.length > 1 && <div className="rounded-2xl bg-white p-4 shadow-sm">
+          <h3 className="font-semibold">Por sede</h3>
+          {(() => { const malas = d.sedesResultado.filter(x => x.utilidad < 0).length;
+            return malas ? <p className="text-sm text-red-800">{malas} de {d.sedesResultado.length} sedes dejaron pérdida.</p> : null; })()}
+          <ul className="mt-2 flex flex-col divide-y text-sm">
+            {d.sedesResultado.map(x => <li key={x.id} className="py-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <Link href={`/operativos/${x.id}/cierre`} className="min-w-0 truncate font-medium underline-offset-2 hover:underline">{x.nombre}</Link>
+                <b className={`tabular-nums ${x.utilidad < 0 ? "text-red-700" : "text-emerald-700"}`}>{signo(x.utilidad)}</b>
+              </div>
+              <p className="text-xs text-slate-500">{x.pacientes} pacientes · {x.ventas} compraron{x.compran !== null ? ` (${x.compran}%)` : ""} · vendió {clp(x.vendido)}</p>
+            </li>)}
+          </ul>
+          {d.compartidos > 0 && <p className="mt-1 text-xs text-slate-600">Gastos compartidos del chequeo: −{clp(d.compartidos)}</p>}
+        </div>}
       </> : <p className="rounded-2xl bg-white p-4 shadow-sm">No hay un chequeo con ventas para mostrar.</p>}
     </section>
 
@@ -86,9 +105,12 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
       <h2 id="revisar" className="text-lg font-bold">Para revisar</h2>
       <p className="text-xs text-slate-500">Lo marca la revisión automática. No cambia nada: tú decides.</p>
       <ul className="mt-2 flex flex-col gap-2 text-sm">
-        {d.alertas.slice(0, 6).map((a, i) => <li key={i} className={`rounded-xl p-2.5 ${a.gravedad === "alta" ? "bg-red-50" : "bg-amber-50"}`}>{a.texto}</li>)}
+        {d.alertas.slice(0, 4).map((a, i) => <Alerta key={i} a={a} />)}
       </ul>
-      {d.alertas.length > 6 && <p className="mt-2 text-xs">Y {d.alertas.length - 6} más en el resumen.</p>}
+      {d.alertas.length > 4 && <details className="mt-2 text-sm">
+        <summary className="cursor-pointer font-semibold text-sky-800">Ver {d.alertas.length - 4} más</summary>
+        <ul className="mt-2 flex flex-col gap-2">{d.alertas.slice(4).map((a, i) => <Alerta key={i} a={a} />)}</ul>
+      </details>}
     </section>}
   </div>;
 }
