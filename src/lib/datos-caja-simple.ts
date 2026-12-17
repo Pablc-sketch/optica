@@ -9,7 +9,7 @@ import { restarDias } from "./fechas";
 import { gastosDeOperativo, type GastosOperativo } from "./gastos-operativo";
 import type { Chequeo, SedeChequeo } from "./chequeos";
 import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
-  listaPorCuadrar, rentabilidad, costosReales, type GastoSimple, type Lectura } from "./caja-simple";
+  listaPorCuadrar, rentabilidad, costosReales, saldoConPagosNuevos, sueldosHastaHoy, type GastoSimple, type Lectura, type PagoMP } from "./caja-simple";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
 const uno = <T,>(v: T | T[] | null | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
@@ -40,9 +40,20 @@ export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: st
   if (s.estado === "disponible") { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.consultadoEn }); origenMP = "mercadopago"; }
   else if (s.estado === "reporte") { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.hasta }); origenMP = "reporte"; }
   const lecturasEf: Lectura[] = (conteos.data ?? []).map(c => ({ real: Number(c.contado), libro: Number(c.esperado), en: c.created_at }));
+  // Saldo viejo del reporte: suma los pagos aprobados que entraron después.
+  let sumadosMP: { sumado: number; pagos: number; desde: string } | null = null;
+  if (s.estado === "reporte" && !s.vigente) {
+    const pagos = await supabase.from("mercadopago_pagos").select("fecha,monto,monto_devuelto,estado,medio_pago")
+      .eq("tenant_id", tenantId).eq("estado", "approved").gt("fecha", s.hasta).limit(500);
+    if (!pagos.error) {
+      const r = saldoConPagosNuevos(s.disponible, s.hasta, (pagos.data ?? []) as PagoMP[],
+        { debito: Number(tenant.data?.comision_debito_pct ?? 0), credito: Number(tenant.data?.comision_credito_pct ?? 0) });
+      if (r.pagos) { lecturasMP[lecturasMP.length - 1] = { ...lecturasMP[lecturasMP.length - 1], real: r.saldo }; sumadosMP = { sumado: r.sumado, pagos: r.pagos, desde: s.hasta }; }
+    }
+  }
   const mp = conciliarCuenta(lecturasMP, libro.hayDigital, hoy, 1000);
   const efectivo = conciliarCuenta(lecturasEf, libro.hayEfectivo, hoy, 0);
-  return { libro, mp, efectivo, total: estadoCaja(mp, efectivo), origenMP,
+  return { libro, mp, efectivo, total: estadoCaja(mp, efectivo), origenMP, sumadosMP,
     reporteMP: { estado: cuenta.reporteEstado ?? null, error: cuenta.reporteError ?? null, saldo: s } };
 }
 
@@ -144,8 +155,12 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
   })() : venta;
   const sedesReal = sedesResultado.map(x => ({ ...x, utilidad: x.utilidad + (costos?.ajustePorSede[x.id] ?? 0) }));
   const rentab = ventaReal ? rentabilidad(ventaReal.utilidad, ventaReal.vendido) : null;
+  const sueldos = ventaReal && datos && chequeo ? sueldosHastaHoy({
+    comisionIsadora: Number(datos.n.comisionVentas ?? 0), isadoraPct: Number(chequeo.comision_isadora_pct ?? 0),
+    utilidad: ventaReal.utilidad, ahorroPct: Number(chequeo.ahorro_pct ?? 0), pamelaPct: Number(chequeo.reparto_pamela_pct ?? 50),
+    retiros: (datos.retiros ?? []) as { persona: string; monto: number }[] }) : null;
   return { chequeo, chequeos, sedes, datos, venta: ventaReal, ventaLentia: venta, costos, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja,
-    gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab };
+    gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab, sueldos };
 }
 
 // Vista mensual: los chequeos que empezaron en el mes (con la misma cuenta

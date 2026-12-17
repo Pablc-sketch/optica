@@ -86,7 +86,7 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           : cuentas.total.estado === "por_verificar" ? "Según la última lectura; falta una de hoy para confirmar."
           : "Lo que hay en Mercado Pago y en efectivo. Lo que no calza con Lentia está abajo, en Falta cuadrar."}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Cuenta nombre="Mercado Pago" c={cuentas.mp} nota={cuentas.origenMP === "mercadopago" ? "saldo de Mercado Pago" : cuentas.origenMP === "reporte" ? "reporte de Mercado Pago" : cuentas.origenMP === "anotado" ? "anotado a mano" : undefined} />
+          <Cuenta nombre="Mercado Pago" c={cuentas.mp} nota={cuentas.sumadosMP ? `último saldo de Mercado Pago + ${cuentas.sumadosMP.pagos} pago${cuentas.sumadosMP.pagos === 1 ? "" : "s"} nuevo${cuentas.sumadosMP.pagos === 1 ? "" : "s"} (${clp(cuentas.sumadosMP.sumado)}, sin comisión). Estimado hasta que Mercado Pago responda` : cuentas.origenMP === "mercadopago" ? "saldo de Mercado Pago" : cuentas.origenMP === "reporte" ? "reporte de Mercado Pago" : cuentas.origenMP === "anotado" ? "anotado a mano" : undefined} />
           <Efectivo c={cuentas.efectivo} />
         </div>
       </> : <p role="alert" className="mt-2">No se pudo leer la caja. Recarga para reintentar.</p>}
@@ -135,6 +135,18 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           <h3 className="font-semibold">Gasto real</h3>
           <p className="text-xs text-slate-500">Cuenta lo que ustedes anotaron. Lo que calcula Lentia sale al lado solo para comparar.</p>
           <ul className="mt-1 flex flex-col divide-y text-sm">{d.costos.filas.map(f => <CostoReal key={f.clave} f={f} />)}</ul>
+        </div>}
+
+        {d.sueldos && <div className="rounded-3xl bg-white p-5 shadow-sm">
+          <h3 className="font-semibold">Sueldos hasta hoy</h3>
+          <p className="text-xs text-slate-500">Con la venta, el gasto real y el IVA de arriba. Se mueven solos cuando se anota un gasto. Diego no va aquí: lo que se le paga es gasto de ayudante.</p>
+          <ul className="mt-1 flex flex-col divide-y text-sm">{d.sueldos.map(x => <li key={x.persona} className="py-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-medium">{x.nombre}</span>
+              <span className="tabular-nums"><b>{clp(x.total)}</b></span>
+            </div>
+            <p className="text-xs text-slate-500">{x.regla}{x.retirado ? ` Ya sacó ${clp(x.retirado)}.` : ""} {x.falta > 0 ? `Falta ${clp(x.falta)}.` : x.falta < 0 ? `Sacó ${clp(-x.falta)} de más.` : "Al día."}</p>
+          </li>)}</ul>
         </div>}
 
         {d.sedesResultado.length > 1 && <div className="rounded-3xl bg-white p-5 shadow-sm">

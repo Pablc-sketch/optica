@@ -280,3 +280,36 @@ describe("IVA solo sobre cobros con tarjeta", () => {
     expect(r.filas.find(f => f.clave === "iva")?.lentia).toBe(278285);
   });
 });
+
+import { saldoConPagosNuevos, sueldosHastaHoy } from "../src/lib/caja-simple";
+describe("saldo de Mercado Pago con pagos nuevos", () => {
+  it("suma solo los aprobados después del corte, sin comisión", () => {
+    const r = saldoConPagosNuevos(596573, "2026-12-17T14:51:10Z", [
+      { fecha: "2026-12-17T14:00:00Z", monto: 50000, monto_devuelto: 0, estado: "approved", medio_pago: "debito" },
+      { fecha: "2026-12-17T15:33:34Z", monto: 19990, monto_devuelto: 0, estado: "approved", medio_pago: "debito" },
+      { fecha: "2026-12-17T15:49:05Z", monto: 28000, monto_devuelto: 0, estado: "rejected", medio_pago: "debito" },
+      { fecha: "2026-12-17T16:15:14Z", monto: 124990, monto_devuelto: 0, estado: "approved", medio_pago: null },
+    ], { debito: 2.13, credito: 2.96 });
+    expect(r.pagos).toBe(2);
+    expect(r.sumado).toBe(19990 - 426 + 124990);
+    expect(r.saldo).toBe(596573 + r.sumado);
+  });
+});
+describe("sueldos hasta hoy", () => {
+  const base = { comisionIsadora: 381284, isadoraPct: 10, ahorroPct: 20, pamelaPct: 50,
+    retiros: [{ persona: "madre", monto: 580000 }, { persona: "pablo", monto: 140000 }] };
+  it("reparte la utilidad: ahorro 20% y 50/50", () => {
+    const s = sueldosHastaHoy({ ...base, utilidad: 1888966 });
+    const por = Object.fromEntries(s.map(x => [x.persona, x]));
+    expect(por.ahorro.total).toBe(377793);
+    expect(por.madre.total + por.pablo.total).toBe(1888966 - 377793);
+    expect(por.madre.falta).toBe(por.madre.total - 580000);
+    expect(por.isadora.total).toBe(381284);
+  });
+  it("más gasto baja a Pamela, Pablo y ahorro, no a Isadora", () => {
+    const a = sueldosHastaHoy({ ...base, utilidad: 1888966 }), b = sueldosHastaHoy({ ...base, utilidad: 1788966 });
+    expect(b[0].total).toBe(a[0].total);
+    expect(b[1].total < a[1].total).toBe(true);
+    expect(b[3].total < a[3].total).toBe(true);
+  });
+});

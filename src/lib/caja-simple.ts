@@ -1,3 +1,4 @@
+import { calcularSueldos } from "./sueldos";
 // La caja en simple: cuánto hay de verdad, cuánto dice Lentia que debería
 // haber y, si no calza, en qué cuenta y por qué podría ser.
 //
@@ -439,4 +440,40 @@ export function costosReales(e: {
   ];
   const diferencia = Object.values(ajuste).reduce((s, x) => s + x, 0);
   return { filas, ajustePorSede: ajuste, utilidad: e.utilidad + diferencia, provisoria: filas.some(f => f.faltan.length > 0) };
+}
+
+// Mientras Mercado Pago no entrega un saldo nuevo (por ejemplo, porque
+// rechazó el pedido por exceso de consultas), la caja suma al último saldo
+// los pagos aprobados después de su corte, menos devoluciones y la comisión
+// de tarjeta. Es un estimado: queda "Por verificar" hasta la próxima lectura.
+export type PagoMP = { fecha: string; monto: number; monto_devuelto: number | null; estado: string; medio_pago: string | null };
+export function saldoConPagosNuevos(saldo: number, corte: string, pagos: readonly PagoMP[], pct: { debito: number; credito: number }) {
+  const desde = Date.parse(corte);
+  let sumado = 0, cantidad = 0;
+  for (const p of pagos) {
+    if (p.estado !== "approved" || !(Date.parse(p.fecha) > desde)) continue;
+    const bruto = Number(p.monto) - Number(p.monto_devuelto ?? 0);
+    const tasa = p.medio_pago === "credito" ? pct.credito : p.medio_pago === "debito" ? pct.debito : 0;
+    sumado += bruto - Math.round(bruto * tasa / 100);
+    cantidad++;
+  }
+  return { saldo: saldo + sumado, sumado, pagos: cantidad };
+}
+
+// Cómo van los sueldos hasta hoy con la venta, los gastos reales y el IVA.
+// Isadora: su % de la venta, no cambia con los gastos. Ahorro, Pamela y
+// Pablo salen de la utilidad que queda: si suben los gastos, bajan.
+// Diego no es sueldo: lo que se le paga va como gasto de ayudante.
+export type SueldoHastaHoy = { persona: "isadora" | "madre" | "pablo" | "ahorro"; nombre: string; regla: string; total: number; retirado: number; falta: number };
+export function sueldosHastaHoy(e: { comisionIsadora: number; isadoraPct: number; utilidad: number; ahorroPct: number; pamelaPct: number;
+  retiros: readonly { persona: string; monto: number }[] }): SueldoHastaHoy[] {
+  const s = calcularSueldos(0, e.utilidad, { comisionVendedoraPct: 0, comisionVendedoraBase: "venta_total", ahorroPct: e.ahorroPct, parteMadrePct: e.pamelaPct });
+  const retirado = (p: string) => e.retiros.filter(r => r.persona === p).reduce((t, r) => t + Number(r.monto), 0);
+  const filas: Omit<SueldoHastaHoy, "retirado" | "falta">[] = [
+    { persona: "isadora", nombre: "Isadora", regla: `${e.isadoraPct}% de la venta. No cambia con los gastos.`, total: e.comisionIsadora },
+    { persona: "madre", nombre: "Pamela", regla: `${e.pamelaPct}% de lo que queda. Baja si suben los gastos.`, total: s.parteMadre },
+    { persona: "pablo", nombre: "Pablo", regla: `${100 - e.pamelaPct}% de lo que queda. Baja si suben los gastos.`, total: s.partePablo },
+    { persona: "ahorro", nombre: "Ahorro", regla: `${e.ahorroPct}% de la utilidad.`, total: s.ahorro },
+  ];
+  return filas.map(f => { const r = retirado(f.persona); return { ...f, retirado: r, falta: f.total - r }; });
 }
