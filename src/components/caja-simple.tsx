@@ -16,9 +16,9 @@ function Cuenta({ nombre, c, nota }: { nombre: string; c: CuentaConciliada; nota
       <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${tono[c.estado]}`}>{etiqueta[c.estado]}</span>
     </div>
     <p className="mt-2 text-2xl font-bold tabular-nums">{c.real === null ? "Sin anotar" : clp(c.real)}</p>
-    <p className="text-sm text-slate-600">Lentia dice {clp(c.lentia)}</p>
-    {c.diferencia !== null && c.diferencia !== 0 && <p className="mt-1 text-sm font-semibold tabular-nums">
-      Diferencia {signo(c.diferencia)}{c.nueva !== null && c.nueva !== c.diferencia && c.nueva !== 0 ? ` (${signo(c.nueva)} desde la lectura anterior)` : ""}</p>}
+    {c.real !== null && c.estado !== "cuadra" && c.diferencia !== null && c.diferencia !== 0
+      ? <p className="mt-1 text-sm tabular-nums"><span className="font-semibold">Descuadre {signo(c.diferencia)}</span> · Lentia esperaba {clp(c.lentia)}</p>
+      : c.real === null ? <p className="text-sm text-slate-600">Lentia esperaba {clp(c.lentia)}</p> : null}
     <p className="mt-1 text-xs text-slate-500">{c.lecturaEn ? `Leído ${hora(c.lecturaEn)}` : c.motivo}{nota ? ` · ${nota}` : ""}</p>
   </div>;
 }
@@ -39,9 +39,9 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
       {cuentas ? <>
         <p className="mt-1 text-3xl font-bold tabular-nums">{cuentas.total.real === null ? "Por verificar" : clp(cuentas.total.real)}</p>
         <p className="text-sm">{cuentas.total.estado === "cuadra" ? "Las dos cuentas calzan con Lentia."
-          : cuentas.total.estado === "por_verificar" ? "Falta una lectura de hoy para saber si calza."
-          : cuentas.total.opuestas ? "Una cuenta tiene de más y la otra de menos: no se compensan, revisa cada una."
-          : "Hay diferencias con Lentia."}</p>
+          : cuentas.total.estado === "por_verificar" ? "Según la última lectura; falta una de hoy para confirmar."
+          : cuentas.total.opuestas ? "Lo que hay de verdad. Una cuenta tiene de más y la otra de menos según Lentia: no se compensan."
+          : "Lo que hay de verdad. Hay descuadre con lo anotado en Lentia."}</p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Cuenta nombre="Mercado Pago" c={cuentas.mp} nota={cuentas.origenMP === "mercadopago" ? "saldo enviado por Mercado Pago" : cuentas.origenMP === "reporte" ? "reporte de Mercado Pago" : cuentas.origenMP === "anotado" ? "anotado a mano" : undefined} />
           <Cuenta nombre="Efectivo" c={cuentas.efectivo} nota="conteo del sobre" />

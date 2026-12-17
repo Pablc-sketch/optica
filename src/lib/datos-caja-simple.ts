@@ -31,11 +31,12 @@ export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: st
     comisionDebitoPct: Number(tenant.data?.comision_debito_pct ?? 0), comisionCreditoPct: Number(tenant.data?.comision_credito_pct ?? 0) });
   const lecturasMP: Lectura[] = (bancos.data ?? []).map(b => ({ real: Number(b.saldo), libro: Number(b.saldo_registrado), en: b.confirmado_en }));
   // El saldo que entrega Mercado Pago (directo o por reporte) es una lectura
-  // al momento de la consulta. Un reporte viejo no se usa como lectura de hoy.
+  // al momento de su corte. Manda sobre lo anotado: la caja muestra lo que hay
+  // en Mercado Pago, y si el corte no es de hoy queda "Por verificar".
   let origenMP: "mercadopago" | "reporte" | "anotado" | null = lecturasMP.length ? "anotado" : null;
   const s = cuenta.saldo;
   if (s.estado === "disponible") { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.consultadoEn }); origenMP = "mercadopago"; }
-  else if (s.estado === "reporte" && s.vigente) { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.hasta }); origenMP = "reporte"; }
+  else if (s.estado === "reporte") { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.hasta }); origenMP = "reporte"; }
   const lecturasEf: Lectura[] = (conteos.data ?? []).map(c => ({ real: Number(c.contado), libro: Number(c.esperado), en: c.created_at }));
   const mp = conciliarCuenta(lecturasMP, libro.hayDigital, hoy, 1000);
   const efectivo = conciliarCuenta(lecturasEf, libro.hayEfectivo, hoy, 0);
