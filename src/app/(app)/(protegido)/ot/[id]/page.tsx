@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import BotonImprimir from "@/components/boton-imprimir";
 import CajaFormulario from "@/components/caja-formulario";
 import EliminarOT from "../eliminar-ot";
+import EmpaqueOT from "./empaque-ot";
 import { actualizarOT, cambiarCristalOT, cambiarMarcoOT, cambiarParOT } from "@/lib/actions/ot";
 import Link from "next/link";
 import { lineaDeDescripcion } from "@/lib/cambio-marco";
@@ -17,6 +18,7 @@ import { formatearRut } from "@/lib/rut";
 import { formatearTelefono } from "@/lib/formato";
 import { diaEnChile, fechaLegible } from "@/lib/fechas";
 import { distanciaCristal } from "@/lib/cristales";
+import { resumenAccesorios } from "@/lib/empaque";
 
 // Detalle imprimible de la orden de trabajo: receta completa, paciente
 // con RUT, tipo de lente, cristal/tratamiento, altura, DP y código del
@@ -118,6 +120,15 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
 
   const ot = otRes.data;
   if (!ot) notFound();
+
+  // Micas y estuche se leen aparte: si fallan, la orden se ve igual, solo
+  // sin la sección de empaque.
+  const empaqueRes = await supabase.from("ordenes_trabajo")
+    .select("micas_cantidad, micas_tipo, estuche, micas_cantidad_2, micas_tipo_2, estuche_2, accesorios_deducido, accesorios_nota, empaque_marco_ok, empaque_micas_ok, empaque_estuche_ok, empaque_revisado_en")
+    .eq("id", id).maybeSingle();
+  const empaque = empaqueRes.error ? null : empaqueRes.data;
+  const vaCon1 = resumenAccesorios([{ micas: empaque?.micas_cantidad ?? null, tipo: empaque?.micas_tipo ?? null, estuche: empaque?.estuche ?? null }]);
+  const vaCon2 = resumenAccesorios([{ micas: empaque?.micas_cantidad_2 ?? null, tipo: empaque?.micas_tipo_2 ?? null, estuche: empaque?.estuche_2 ?? null }]);
 
   const sePuedeEditarInventario = !ventaRes.error && ventaRes.count === 0 && !rolRes.error
     && ["admin", "clinico", "ventas"].includes(rolRes.data);
@@ -425,6 +436,24 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
         </details>
       )}
 
+      {empaque && <EmpaqueOT
+        otId={ot.id}
+        pares={[
+          ...(ot.par_cancelado !== 1 ? [{ sufijo: "" as const, titulo: tieneSegundoCristal ? "Par 1" : "Par",
+            marco: fmtMarco(marco, ot.marco_propio, ot.marco_descripcion, ot.marco_codigo),
+            micas: empaque.micas_cantidad, tipo: empaque.micas_tipo, estuche: empaque.estuche }] : []),
+          ...(tieneSegundoCristal && ot.par_cancelado !== 2 ? [{ sufijo: "_2" as const, titulo: "Par 2",
+            marco: fmtMarco(marco2, ot.marco_propio_2, ot.marco_descripcion_2, ot.marco_codigo_2),
+            micas: empaque.micas_cantidad_2, tipo: empaque.micas_tipo_2, estuche: empaque.estuche_2 }] : []),
+        ]}
+        marcoOk={empaque.empaque_marco_ok}
+        micasOk={empaque.empaque_micas_ok}
+        estucheOk={empaque.empaque_estuche_ok}
+        deducido={empaque.accesorios_deducido}
+        nota={empaque.accesorios_nota}
+        revisadoEn={empaque.empaque_revisado_en}
+      />}
+
       <details id="corregir-ot" className="scroll-mt-32 rounded-2xl bg-crema-claro p-4 shadow-sm print:hidden">
         <summary className="cursor-pointer font-semibold text-brand-dark">
           ✎ Corregir lejos/cerca, marco, laboratorio o entrega
@@ -685,6 +714,7 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
           </p>
           <p><span className="font-semibold">Cristal / Tratamiento:</span> {ot.tratamiento ?? "—"}{ot.filtro_ambar && " + Filtro ámbar"}</p>
           <p><span className="font-semibold">Marco de este cristal:</span> {fmtMarco(marco, ot.marco_propio, ot.marco_descripcion, ot.marco_codigo)}</p>
+          {vaCon1 && <p><span className="font-semibold">Va con:</span> {vaCon1}</p>}
         </div>}
 
         {tieneSegundoCristal && ot.par_cancelado !== 2 && (
@@ -699,6 +729,7 @@ export default async function DetalleOT({ params }: { params: Promise<{ id: stri
             </p>
             <p><span className="font-semibold">Cristal / Tratamiento:</span> {ot.tratamiento_2 ?? "—"}{ot.filtro_ambar_2 && " + Filtro ámbar"}</p>
             <p><span className="font-semibold">Marco de este cristal:</span> {fmtMarco(marco2, ot.marco_propio_2, ot.marco_descripcion_2, ot.marco_codigo_2)}</p>
+            {vaCon2 && <p><span className="font-semibold">Va con:</span> {vaCon2}</p>}
           </div>
         )}
 

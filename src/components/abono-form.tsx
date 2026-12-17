@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import { registrarAbono } from "@/lib/actions/ventas";
 import { clp } from "@/lib/clp";
 import { CampoMonto } from "@/components/campos";
-import CobrarPoint from '@/components/cobrar-point';
 import ElegirCobroMercadoPago from "@/components/elegir-cobro-mercadopago";
 import { montoANumero } from "@/lib/formato";
 import CampoVoucher from "@/components/campo-voucher";
@@ -37,7 +36,7 @@ export default function AbonoForm({
   const operacionId = useRef<string | null>(null);
 
   return (
-    <div><CobrarPoint ventaId={ventaId} saldo={saldo}/><form
+    <div>{/* Cobrar con máquina desde Lentia quitado (17-12-2026): la Point no está conectada. */}<form
       onSubmit={async (evento) => {
         evento.preventDefault();
         const formulario = evento.currentTarget;
