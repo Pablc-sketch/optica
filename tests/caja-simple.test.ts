@@ -249,3 +249,17 @@ describe("costosReales: manda lo anotado", () => {
     expect(x.filas[0].real).toBe(120000);
   });
 });
+
+describe("laboratorio repetido", () => {
+  const base = { fecha: "2026-12-16", categoria: "otro", caja: "digital", operativo_id: "lab", chequeo_id: null };
+  it("una factura aparte de Fides no cuenta como repetida", () => {
+    const a = alertasCaja({ gastos: [{ ...base, id: "1", descripcion: "Fides · El Labrador", monto: 168748 },
+      { ...base, id: "2", descripcion: "Fides · El Labrador · bifocal", monto: 64260 }] as GastoSimple[], operativos: [] });
+    expect(a.some(x => x.tipo === "laboratorio_repetido")).toBe(false);
+  });
+  it("el mismo pago dos veces sí avisa", () => {
+    const a = alertasCaja({ gastos: [{ ...base, id: "1", descripcion: "Fides · El Labrador", monto: 168748 },
+      { ...base, id: "2", descripcion: "Fides · El Labrador", monto: 168748 }] as GastoSimple[], operativos: [] });
+    expect(a.some(x => x.tipo === "laboratorio_repetido")).toBe(true);
+  });
+});
