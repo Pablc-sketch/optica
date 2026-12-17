@@ -48,19 +48,20 @@ export default async function Caja({ searchParams }: {
 
   if (vista === 'inicio') {
     const hoy = hoyEnChile();
-    const d = await cargarCajaSimple(supabase, tenantId, hoy, params.chequeo);
+    // Si la portada nueva falla, la caja sigue usable desde Resumen.
+    const d = await cargarCajaSimple(supabase, tenantId, hoy, params.chequeo).catch(e => { console.error('caja inicio', e); return null; });
     return <div className="mx-auto flex max-w-6xl flex-col gap-4 pb-6">
       <CabeceraPagina seccion="Operación" titulo="Caja" acciones={<ActualizarCajaMercadoPago compacto />} />
       {navegacion}
       {guardado}
-      <CajaSimple d={d} hoy={hoy} />
+      {d ? <CajaSimple d={d} hoy={hoy} /> : <p role="alert" className="rounded-xl bg-red-50 p-4">No se pudo armar la portada de Caja. Recarga para reintentar, o abre <Link className="underline" href="/caja?ver=resumen">Resumen</Link>.</p>}
     </div>;
   }
 
   if (vista === 'mes') {
     const hoy = hoyEnChile();
     const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.mes ?? '') ? params.mes! : hoy.slice(0, 7);
-    const datos = await cargarMesCaja(supabase, tenantId, hoy, mes);
+    const datos = await cargarMesCaja(supabase, tenantId, hoy, mes).catch(e => { console.error('caja mes', e); return null; });
     return <div className="mx-auto flex max-w-6xl flex-col gap-4 pb-6">
       <CabeceraPagina seccion="Operación" titulo="Caja por mes" />
       {navegacion}
