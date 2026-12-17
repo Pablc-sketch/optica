@@ -29,7 +29,7 @@ function Alerta({ a }: { a: Datos["alertas"][number] }) {
 
 export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
   const { cuentas, venta, chequeo } = d;
-  const resumen = chequeo ? `/caja?ver=resumen&chequeo=${chequeo.id}` : "/caja?ver=resumen";
+  const resumen = chequeo ? `/caja?ver=resumen&${chequeo.independiente ? "operativo" : "chequeo"}=${chequeo.id}` : "/caja?ver=resumen";
   return <div className="flex flex-col gap-5">
     <section aria-labelledby="caja-hoy" className="rounded-2xl bg-sky-50 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">

@@ -32,12 +32,12 @@ export default function CajaMes({ datos, hoy }: { datos: Datos; hoy: string }) {
       <p className="mt-3 text-xs text-slate-600">Cobrado no suma a la utilidad: es plata que ya entró de lo vendido. {con.some(f => !f.ivaDeclarado) && <>El IVA está estimado; <Link className="underline" href="/impuestos">anota el F29</Link> para usar el real.</>}</p>
     </div>
     <div className="rounded-2xl bg-white p-4 shadow-sm">
-      <h3 className="font-semibold">Chequeos del mes</h3>
+      <h3 className="font-semibold">Chequeos y operativos del mes</h3>
       {datos.filas.length ? <ul className="mt-2 flex flex-col gap-1.5 text-sm">{datos.filas.map(f => <li key={f.chequeo.id}>
-        <Link href={`/caja?ver=resumen&chequeo=${f.chequeo.id}`} className="flex justify-between gap-3 hover:underline">
+        <Link href={`/caja?ver=resumen&${f.chequeo.independiente ? "operativo" : "chequeo"}=${f.chequeo.id}`} className="flex justify-between gap-3 hover:underline">
           <span>{f.chequeo.nombre}</span>
           <span className="tabular-nums">{f.venta ? `Venta ${clp(f.venta.vendido)} · Utilidad ${clp(f.venta.utilidad)}` : "Sin datos"}</span>
-        </Link></li>)}</ul> : <p className="mt-2 text-sm">No hubo chequeos este mes.</p>}
+        </Link></li>)}</ul> : <p className="mt-2 text-sm">No hubo operativos este mes.</p>}
     </div>
     <div className="rounded-2xl bg-white p-4 shadow-sm">
       <h3 className="font-semibold">Gastos generales del mes</h3>

@@ -2,10 +2,10 @@ import "server-only";
 import type { createClient } from "./supabase/server";
 import { resumirCaja } from "./caja";
 import { leerEstadoCuenta } from "./cuenta-mercadopago";
-import { buscarAmbitoReparto, cargarCajaChequeo, COLUMNAS_CHEQUEO } from "./datos-caja-chequeo";
+import { buscarAmbitoReparto, cargarCajaChequeo, chequeoIndependiente, COLUMNAS_CHEQUEO } from "./datos-caja-chequeo";
 import { leerTodas } from "./leer-todas";
 import { restarDias } from "./fechas";
-import type { Chequeo } from "./chequeos";
+import type { Chequeo, SedeChequeo } from "./chequeos";
 import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
   type GastoSimple, type Lectura } from "./caja-simple";
 
@@ -43,15 +43,32 @@ export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: st
     reporteMP: { estado: cuenta.reporteEstado ?? null, error: cuenta.reporteError ?? null, saldo: s } };
 }
 
+// Chequeos y operativos sueltos (sin chequeo), cada suelto como su propio
+// grupo, del más nuevo al más viejo. Así un operativo de diciembre sin
+// chequeo no queda fuera de Caja ni de Por mes.
+async function gruposDeVenta(supabase: Cliente, tenantId: string, filtro?: { desde: string; hasta: string }) {
+  const chequeos = () => { const q = supabase.from("chequeos").select(COLUMNAS_CHEQUEO).eq("tenant_id", tenantId);
+    return filtro ? q.gte("desde", filtro.desde).lt("desde", filtro.hasta) : q; };
+  const sueltos = () => { const q = supabase.from("operativos").select("*").eq("tenant_id", tenantId).is("chequeo_id", null).neq("estado", "cancelado");
+    return filtro ? q.gte("fecha", filtro.desde).lt("fecha", filtro.hasta) : q; };
+  const [g, o] = await Promise.all([
+    leerTodas((a, b) => chequeos().order("desde", { ascending: false }).order("id").range(a, b)),
+    leerTodas((a, b) => sueltos().order("fecha", { ascending: false }).order("id").range(a, b)),
+  ]);
+  if (g.error || o.error) return null;
+  return [...(g.data ?? []) as Chequeo[], ...((o.data ?? []) as SedeChequeo[]).map(chequeoIndependiente)]
+    .sort((x, y) => y.desde.localeCompare(x.desde) || x.id.localeCompare(y.id));
+}
+const ambitoDe = (supabase: Cliente, tenantId: string, c: Chequeo) =>
+  buscarAmbitoReparto(supabase, tenantId, c.independiente ? { operativo: c.id } : { chequeo: c.id });
+
 export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy: string, chequeoId?: string) {
-  const grupos = await leerTodas((a, b) => supabase.from("chequeos").select(COLUMNAS_CHEQUEO)
-    .eq("tenant_id", tenantId).order("desde", { ascending: false }).order("id").range(a, b));
-  const chequeos = (grupos.data ?? []) as Chequeo[];
+  const chequeos = await gruposDeVenta(supabase, tenantId) ?? [];
   const chequeo = chequeos.find(c => c.id === chequeoId) ?? chequeos.find(c => c.desde <= hoy && hoy <= c.hasta)
     ?? chequeos.find(c => c.desde <= hoy) ?? null;
   const [cuentas, ambito] = await Promise.all([
     cargarCuentas(supabase, tenantId, hoy),
-    chequeo ? buscarAmbitoReparto(supabase, tenantId, { chequeo: chequeo.id }) : null,
+    chequeo ? ambitoDe(supabase, tenantId, chequeo) : null,
   ]);
   const datos = ambito ? await cargarCajaChequeo(supabase, tenantId, ambito.chequeo, ambito.sedes, hoy) : null;
   const sedes = (ambito?.sedes ?? []).filter(s => s.fecha <= hoy);
@@ -87,7 +104,7 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
   const categorias = venta ? gastosPorCategoria(sedes as unknown as Record<string, unknown>[], delChequeo, venta.gastos) : null;
   const fidesSinConfirmar = sedes.filter(s => s.costo_fides_real == null).map(s => s.nombre);
 
-  const alertas = alertasCaja({ gastos, operativos: sedes.map(s => ({ ...s, chequeo_id: chequeo?.id ?? null })),
+  const alertas = alertasCaja({ gastos, operativos: sedes.map(s => ({ ...s, chequeo_id: chequeo && !chequeo.independiente ? chequeo.id : null })),
     marcosDeStockPorOperativo: marcosDeStock,
     libro: cuentas ? { efectivo: cuentas.libro.hayEfectivo, digital: cuentas.libro.hayDigital } : undefined,
     cuentas: cuentas ? { mp: cuentas.mp, efectivo: cuentas.efectivo } : undefined });
@@ -108,15 +125,14 @@ export async function cargarMesCaja(supabase: Cliente, tenantId: string, hoy: st
   const [a, m] = mes.split("-").map(Number);
   const fin = new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 10);
   const [grupos, generales] = await Promise.all([
-    leerTodas((x, y) => supabase.from("chequeos").select(COLUMNAS_CHEQUEO).eq("tenant_id", tenantId)
-      .gte("desde", inicio).lt("desde", fin).lte("desde", hoy).order("desde").order("id").range(x, y)),
+    gruposDeVenta(supabase, tenantId, { desde: inicio, hasta: fin }),
     leerTodas((x, y) => supabase.from("gastos_globales").select("id,fecha,descripcion,monto,categoria,caja,operativo_id,chequeo_id")
       .eq("tenant_id", tenantId).is("operativo_id", null).is("chequeo_id", null).gte("fecha", inicio).lt("fecha", fin).order("id").range(x, y)),
   ]);
-  if (grupos.error || generales.error) return null;
+  if (!grupos || generales.error) return null;
   const filas = [];
-  for (const c of grupos.data as Chequeo[]) {
-    const ambito = await buscarAmbitoReparto(supabase, tenantId, { chequeo: c.id });
+  for (const c of grupos.filter(g => g.desde <= hoy).reverse()) {
+    const ambito = await ambitoDe(supabase, tenantId, c);
     const datos = ambito ? await cargarCajaChequeo(supabase, tenantId, ambito.chequeo, ambito.sedes, hoy) : null;
     filas.push({ chequeo: c, venta: datos ? ventaConIva(datos.n, Boolean(datos.sii?.declarado)).venta : null, ivaDeclarado: Boolean(datos?.sii?.declarado) });
   }
