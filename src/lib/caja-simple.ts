@@ -442,24 +442,6 @@ export function costosReales(e: {
   return { filas, ajustePorSede: ajuste, utilidad: e.utilidad + diferencia, provisoria: filas.some(f => f.faltan.length > 0) };
 }
 
-// Mientras Mercado Pago no entrega un saldo nuevo (por ejemplo, porque
-// rechazó el pedido por exceso de consultas), la caja suma al último saldo
-// los pagos aprobados después de su corte, menos devoluciones y la comisión
-// de tarjeta. Es un estimado: queda "Por verificar" hasta la próxima lectura.
-export type PagoMP = { fecha: string; monto: number; monto_devuelto: number | null; estado: string; medio_pago: string | null };
-export function saldoConPagosNuevos(saldo: number, corte: string, pagos: readonly PagoMP[], pct: { debito: number; credito: number }) {
-  const desde = Date.parse(corte);
-  let sumado = 0, cantidad = 0;
-  for (const p of pagos) {
-    if (p.estado !== "approved" || !(Date.parse(p.fecha) > desde)) continue;
-    const bruto = Number(p.monto) - Number(p.monto_devuelto ?? 0);
-    const tasa = p.medio_pago === "credito" ? pct.credito : p.medio_pago === "debito" ? pct.debito : 0;
-    sumado += bruto - Math.round(bruto * tasa / 100);
-    cantidad++;
-  }
-  return { saldo: saldo + sumado, sumado, pagos: cantidad };
-}
-
 // Cómo van los sueldos hasta hoy con la venta, los gastos reales y el IVA.
 // Isadora: su % de la venta, no cambia con los gastos. Ahorro, Pamela y
 // Pablo salen de la utilidad que queda: si suben los gastos, bajan.

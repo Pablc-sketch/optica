@@ -281,20 +281,7 @@ describe("IVA solo sobre cobros con tarjeta", () => {
   });
 });
 
-import { saldoConPagosNuevos, sueldosHastaHoy } from "../src/lib/caja-simple";
-describe("saldo de Mercado Pago con pagos nuevos", () => {
-  it("suma solo los aprobados después del corte, sin comisión", () => {
-    const r = saldoConPagosNuevos(596573, "2026-12-17T14:51:10Z", [
-      { fecha: "2026-12-17T14:00:00Z", monto: 50000, monto_devuelto: 0, estado: "approved", medio_pago: "debito" },
-      { fecha: "2026-12-17T15:33:34Z", monto: 19990, monto_devuelto: 0, estado: "approved", medio_pago: "debito" },
-      { fecha: "2026-12-17T15:49:05Z", monto: 28000, monto_devuelto: 0, estado: "rejected", medio_pago: "debito" },
-      { fecha: "2026-12-17T16:15:14Z", monto: 124990, monto_devuelto: 0, estado: "approved", medio_pago: null },
-    ], { debito: 2.13, credito: 2.96 });
-    expect(r.pagos).toBe(2);
-    expect(r.sumado).toBe(19990 - 426 + 124990);
-    expect(r.saldo).toBe(596573 + r.sumado);
-  });
-});
+import { sueldosHastaHoy } from "../src/lib/caja-simple";
 describe("sueldos hasta hoy", () => {
   const base = { comisionIsadora: 381284, isadoraPct: 10, ahorroPct: 20, pamelaPct: 50,
     retiros: [{ persona: "madre", monto: 580000 }, { persona: "pablo", monto: 140000 }] };

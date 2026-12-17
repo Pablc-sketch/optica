@@ -86,7 +86,7 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           : cuentas.total.estado === "por_verificar" ? "Según la última lectura; falta una de hoy para confirmar."
           : "Lo que hay en Mercado Pago y en efectivo. Lo que no calza con Lentia está abajo, en Falta cuadrar."}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Cuenta nombre="Mercado Pago" c={cuentas.mp} nota={cuentas.sumadosMP ? `último saldo de Mercado Pago + ${cuentas.sumadosMP.pagos} pago${cuentas.sumadosMP.pagos === 1 ? "" : "s"} nuevo${cuentas.sumadosMP.pagos === 1 ? "" : "s"} (${clp(cuentas.sumadosMP.sumado)}, sin comisión). Estimado hasta que Mercado Pago responda` : cuentas.origenMP === "mercadopago" ? "saldo de Mercado Pago" : cuentas.origenMP === "reporte" ? "reporte de Mercado Pago" : cuentas.origenMP === "anotado" ? "anotado a mano" : undefined} />
+          <Cuenta nombre="Mercado Pago" c={cuentas.mp} nota={cuentas.origenMP === "mercadopago" ? "saldo de Mercado Pago" : cuentas.origenMP === "reporte" ? "reporte de Mercado Pago" : cuentas.origenMP === "anotado" ? "anotado a mano" : undefined} />
           <Efectivo c={cuentas.efectivo} />
         </div>
       </> : <p role="alert" className="mt-2">No se pudo leer la caja. Recarga para reintentar.</p>}
