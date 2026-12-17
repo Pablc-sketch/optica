@@ -452,8 +452,9 @@ export async function actualizarVenta(formData: FormData) {
 
 // Entregar los lentes de una venta: pasa a "entregado" las órdenes que
 // estaban LISTAS. No registra ningún pago: cobrar y entregar son dos
-// acciones distintas (una entrega no prueba un pago).
-export async function entregarVenta(ventaId: string): Promise<{ ok: boolean; entregadas?: number; error?: string }> {
+// acciones distintas (una entrega no prueba un pago). Si llegan otIds (las
+// que la persona confirmó en pantalla), solo se marcan esas.
+export async function entregarVenta(ventaId: string, otIds?: string[]): Promise<{ ok: boolean; entregadas?: number; error?: string }> {
   let supabase;
   try {
     ({ supabase } = await requerirPerfil({ roles: ["admin", "ventas", "bodega"], suscripcion: true }));
@@ -463,8 +464,10 @@ export async function entregarVenta(ventaId: string): Promise<{ ok: boolean; ent
   }
   const { data: items, error: errItems } = await supabase.from("venta_items").select("ot_id").eq("venta_id", ventaId);
   if (errItems) return { ok: false, error: errItems.message };
-  const ots = [...new Set((items ?? []).map((i) => i.ot_id).filter((x): x is string => Boolean(x)))];
-  if (ots.length === 0) return { ok: false, error: "Esta venta no tiene órdenes de trabajo." };
+  const deVenta = [...new Set((items ?? []).map((i) => i.ot_id).filter((x): x is string => Boolean(x)))];
+  if (deVenta.length === 0) return { ok: false, error: "Esta venta no tiene órdenes de trabajo." };
+  const ots = otIds ? deVenta.filter((id) => otIds.includes(id)) : deVenta;
+  if (ots.length === 0) return { ok: false, error: "No había lentes listos para entregar en esta venta." };
   const { data, error } = await supabase
     .from("ordenes_trabajo")
     .update({ estado: "entregado", fecha_entrega_real: new Date().toISOString() })

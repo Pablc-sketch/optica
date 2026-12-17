@@ -33,7 +33,7 @@ export default async function Cobros({ searchParams }: { searchParams: Promise<{
     .from("ventas")
     .select(
       `id, total, fecha, pacientes:paciente_id (nombre, telefono), pagos_abonos (monto, medio_pago),
-       venta_items (descripcion, ot_id, ordenes_trabajo:ot_id (id, estado, tipo_lente, tipo_lente_2))`
+       venta_items (descripcion, ot_id, ordenes_trabajo:ot_id (id, folio, estado, tipo_lente, tipo_lente_2))`
     )
     .eq("anulada", false)
     .order("fecha", { ascending: false }).order("id");
@@ -43,7 +43,7 @@ export default async function Cobros({ searchParams }: { searchParams: Promise<{
   else if (elegido !== "todos") consulta = consulta.eq("operativo_id", elegido);
   const ventasRes = await leerTodas((a,b) => consulta.range(a,b));
 
-  type Ot = { id: string; estado: string; tipo_lente: string | null; tipo_lente_2: string | null };
+  type Ot = { id: string; folio: number; estado: string; tipo_lente: string | null; tipo_lente_2: string | null };
   const todas = ventasRes.data ?? [];
   // Una venta de solo consultas no es una persona a quien cobrarle lentes.
   const soloConsulta = (v: (typeof todas)[number]) =>
@@ -82,6 +82,7 @@ export default async function Cobros({ searchParams }: { searchParams: Promise<{
       listos: sumar((o) => o.estado === "listo"),
       enProceso: sumar((o) => !["listo", "entregado", "cancelado"].includes(o.estado)),
       entregados: sumar((o) => o.estado === "entregado"),
+      paraEntregar: [...ots.values()].filter((o) => o.estado === "listo").map((o) => ({ id: o.id, folio: o.folio })),
     };
   });
 

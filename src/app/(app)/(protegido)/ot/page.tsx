@@ -3,6 +3,7 @@ import CabeceraPagina from "@/components/cabecera-pagina";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { avanzarOT, retrocederOT } from "@/lib/actions/ot";
+import EntregarOT from "./entregar-ot";
 import EliminarOT from "./eliminar-ot";
 import { rutaAvisoEntrega } from "@/lib/avisos";
 import { clp } from "@/lib/clp";
@@ -283,13 +284,18 @@ export default async function TableroOT() {
                             </button>
                           </form>
                         )}
-                        <form action={avanzarOT} className="flex-1">
-                          <input type="hidden" name="ot_id" value={ot.id} />
-                          <input type="hidden" name="estado_actual" value={ot.estado} />
-                          <button className="w-full rounded-lg bg-brand/10 px-2 py-1.5 text-xs font-semibold text-brand-dark transition hover:bg-brand hover:text-white">
-                            {col.accion}
-                          </button>
-                        </form>
+                        {col.estado === "listo" ? (
+                          <EntregarOT accion={avanzarOT} otId={ot.id} folio={ot.folio}
+                            nombre={paciente?.nombre ?? "Sin paciente"} texto={col.accion} />
+                        ) : (
+                          <form action={avanzarOT} className="flex-1">
+                            <input type="hidden" name="ot_id" value={ot.id} />
+                            <input type="hidden" name="estado_actual" value={ot.estado} />
+                            <button className="w-full rounded-lg bg-brand/10 px-2 py-1.5 text-xs font-semibold text-brand-dark transition hover:bg-brand hover:text-white">
+                              {col.accion}
+                            </button>
+                          </form>
+                        )}
                       </div>
                     </article>
                   );
