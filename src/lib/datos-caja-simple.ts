@@ -1,0 +1,130 @@
+import "server-only";
+import type { createClient } from "./supabase/server";
+import { resumirCaja } from "./caja";
+import { leerEstadoCuenta } from "./cuenta-mercadopago";
+import { buscarAmbitoReparto, cargarCajaChequeo, COLUMNAS_CHEQUEO } from "./datos-caja-chequeo";
+import { leerTodas } from "./leer-todas";
+import { restarDias } from "./fechas";
+import type { Chequeo } from "./chequeos";
+import { alertasCaja, claseGasto, conciliarCuenta, desgloseVenta, estadoCaja, gastosPorCategoria, rangoIva,
+  type GastoSimple, type Lectura } from "./caja-simple";
+
+type Cliente = Awaited<ReturnType<typeof createClient>>;
+const uno = <T,>(v: T | T[] | null | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
+
+// Saldos de las dos cuentas, cada una con su lectura real y su libro.
+export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: string) {
+  const [cuenta, caja, conteos, bancos, tenant] = await Promise.all([
+    leerEstadoCuenta(tenantId),
+    supabase.rpc("caja_global").single(),
+    supabase.from("caja_conteos").select("contado,esperado,created_at").eq("tenant_id", tenantId)
+      .order("created_at", { ascending: false }).limit(2),
+    supabase.from("caja_saldos_confirmados").select("saldo,saldo_registrado,confirmado_en").eq("tenant_id", tenantId)
+      .order("confirmado_en", { ascending: false }).limit(2),
+    supabase.from("tenants").select("comision_debito_pct,comision_credito_pct").eq("id", tenantId).single(),
+  ]);
+  const t = caja.data as { entro_efectivo: number; salio_efectivo: number; entro_digital: number;
+    entro_debito: number; entro_credito: number; salio_digital: number } | null;
+  if (caja.error || !t) return null;
+  const libro = resumirCaja({ entroEfectivo: t.entro_efectivo, salioEfectivo: t.salio_efectivo, entroDigital: t.entro_digital,
+    entroDebito: t.entro_debito, entroCredito: t.entro_credito, salioDigital: t.salio_digital }, {
+    comisionDebitoPct: Number(tenant.data?.comision_debito_pct ?? 0), comisionCreditoPct: Number(tenant.data?.comision_credito_pct ?? 0) });
+  const lecturasMP: Lectura[] = (bancos.data ?? []).map(b => ({ real: Number(b.saldo), libro: Number(b.saldo_registrado), en: b.confirmado_en }));
+  // El saldo que entrega Mercado Pago (directo o por reporte) es una lectura
+  // al momento de la consulta. Un reporte viejo no se usa como lectura de hoy.
+  let origenMP: "mercadopago" | "reporte" | "anotado" | null = lecturasMP.length ? "anotado" : null;
+  const s = cuenta.saldo;
+  if (s.estado === "disponible") { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.consultadoEn }); origenMP = "mercadopago"; }
+  else if (s.estado === "reporte" && s.vigente) { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.hasta }); origenMP = "reporte"; }
+  const lecturasEf: Lectura[] = (conteos.data ?? []).map(c => ({ real: Number(c.contado), libro: Number(c.esperado), en: c.created_at }));
+  const mp = conciliarCuenta(lecturasMP, libro.hayDigital, hoy, 1000);
+  const efectivo = conciliarCuenta(lecturasEf, libro.hayEfectivo, hoy, 0);
+  return { libro, mp, efectivo, total: estadoCaja(mp, efectivo), origenMP,
+    reporteMP: { estado: cuenta.reporteEstado ?? null, error: cuenta.reporteError ?? null, saldo: s } };
+}
+
+export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy: string, chequeoId?: string) {
+  const grupos = await leerTodas((a, b) => supabase.from("chequeos").select(COLUMNAS_CHEQUEO)
+    .eq("tenant_id", tenantId).order("desde", { ascending: false }).order("id").range(a, b));
+  const chequeos = (grupos.data ?? []) as Chequeo[];
+  const chequeo = chequeos.find(c => c.id === chequeoId) ?? chequeos.find(c => c.desde <= hoy && hoy <= c.hasta)
+    ?? chequeos.find(c => c.desde <= hoy) ?? null;
+  const [cuentas, ambito] = await Promise.all([
+    cargarCuentas(supabase, tenantId, hoy),
+    chequeo ? buscarAmbitoReparto(supabase, tenantId, { chequeo: chequeo.id }) : null,
+  ]);
+  const datos = ambito ? await cargarCajaChequeo(supabase, tenantId, ambito.chequeo, ambito.sedes, hoy) : null;
+  const sedes = (ambito?.sedes ?? []).filter(s => s.fecha <= hoy);
+  const ids = sedes.map(s => s.id);
+  const desde = restarDias(hoy, 60);
+  const [gastosSedes, recientes] = await Promise.all([
+    ids.length ? leerTodas((a, b) => supabase.from("gastos_globales").select("id,fecha,descripcion,monto,categoria,caja,operativo_id,chequeo_id")
+      .eq("tenant_id", tenantId).in("operativo_id", ids).order("id").range(a, b)) : { data: [], error: null },
+    leerTodas((a, b) => supabase.from("gastos_globales").select("id,fecha,descripcion,monto,categoria,caja,operativo_id,chequeo_id")
+      .eq("tenant_id", tenantId).gte("fecha", desde).order("id").range(a, b)),
+  ]);
+  const gastos = [...new Map([...(gastosSedes.data ?? []), ...(datos?.compartidos ?? []), ...(recientes.data ?? [])]
+    .map(g => [g.id, g as GastoSimple])).values()];
+
+  // Marcos vendidos que salieron del stock (OT con armazón del inventario).
+  const marcosDeStock: Record<string, number> = {};
+  for (const v of datos?.ventas ?? []) for (const it of (v as { venta_items?: { cantidad: number; cristal_slot?: number | null; ordenes_trabajo?: unknown }[] }).venta_items ?? []) {
+    const ot = uno(it.ordenes_trabajo as Record<string, unknown> | Record<string, unknown>[] | null);
+    if (!ot) continue;
+    const segundo = it.cristal_slot === 2;
+    if (!(segundo ? ot.marco_propio_2 : ot.marco_propio) && (segundo ? ot.armazon_producto_id_2 : ot.armazon_producto_id))
+      marcosDeStock[v.operativo_id] = (marcosDeStock[v.operativo_id] ?? 0) + it.cantidad;
+  }
+
+  const venta = datos ? desgloseVenta(datos.n) : null;
+  const delChequeo = gastos.filter(g => (g.operativo_id && ids.includes(g.operativo_id)) || (chequeo && g.chequeo_id === chequeo.id));
+  const categorias = venta ? gastosPorCategoria(sedes as unknown as Record<string, unknown>[], delChequeo, venta.gastos) : null;
+  // Compras con factura del chequeo (laboratorio y marcos) para el rango de IVA.
+  const comprasConFactura = venta ? venta.laboratorio + venta.marcos : 0;
+  const iva = datos && venta ? rangoIva(venta.iva, comprasConFactura, Boolean(datos.sii?.declarado)) : null;
+  const fidesSinConfirmar = sedes.filter(s => s.costo_fides_real == null).map(s => s.nombre);
+
+  const alertas = alertasCaja({ gastos, operativos: sedes.map(s => ({ ...s, chequeo_id: chequeo?.id ?? null })),
+    marcosDeStockPorOperativo: marcosDeStock,
+    libro: cuentas ? { efectivo: cuentas.libro.hayEfectivo, digital: cuentas.libro.hayDigital } : undefined,
+    cuentas: cuentas ? { mp: cuentas.mp, efectivo: cuentas.efectivo } : undefined });
+  if (fidesSinConfirmar.length) alertas.push({ tipo: "fides_sin_confirmar", gravedad: "media",
+    texto: `El costo de laboratorio de ${fidesSinConfirmar.length === 1 ? fidesSinConfirmar[0] : `${fidesSinConfirmar.length} sedes`} sale de las OT, no de lo que cobró Fides. Fides suele cobrar menos: confírmalo para que la utilidad sea real.` });
+  if (iva && !iva.declarado && iva.credito > 0) alertas.push({ tipo: "iva_estimado", gravedad: "media",
+    texto: `El IVA (${Math.round(iva.lentia).toLocaleString("es-CL")}) está estimado sin descontar las facturas de Fides y marcos. Con ellas podría ser cerca de $${iva.conCredito.toLocaleString("es-CL")}. Anota el F29 del mes para usar el real.` });
+
+  const soloCaja = gastos.filter(g => g.fecha >= (chequeo?.desde ?? desde)).reduce((r, g) => {
+    const c = claseGasto(g); if (c !== "gasto") r[c] = (r[c] ?? 0) + g.monto; return r; }, {} as Record<string, number>);
+  return { chequeo, chequeos, sedes, datos, venta, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja, gastos: delChequeo };
+}
+
+// Vista mensual: los chequeos que empezaron en el mes (con la misma cuenta
+// que Operativos) más los gastos generales del mes que no son de ninguna sede.
+export async function cargarMesCaja(supabase: Cliente, tenantId: string, hoy: string, mes: string) {
+  const inicio = `${mes}-01`;
+  const [a, m] = mes.split("-").map(Number);
+  const fin = new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 10);
+  const [grupos, generales] = await Promise.all([
+    leerTodas((x, y) => supabase.from("chequeos").select(COLUMNAS_CHEQUEO).eq("tenant_id", tenantId)
+      .gte("desde", inicio).lt("desde", fin).lte("desde", hoy).order("desde").order("id").range(x, y)),
+    leerTodas((x, y) => supabase.from("gastos_globales").select("id,fecha,descripcion,monto,categoria,caja,operativo_id,chequeo_id")
+      .eq("tenant_id", tenantId).is("operativo_id", null).is("chequeo_id", null).gte("fecha", inicio).lt("fecha", fin).order("id").range(x, y)),
+  ]);
+  if (grupos.error || generales.error) return null;
+  const filas = [];
+  for (const c of grupos.data as Chequeo[]) {
+    const ambito = await buscarAmbitoReparto(supabase, tenantId, { chequeo: c.id });
+    const datos = ambito ? await cargarCajaChequeo(supabase, tenantId, ambito.chequeo, ambito.sedes, hoy) : null;
+    filas.push({ chequeo: c, venta: datos ? desgloseVenta(datos.n) : null, ivaDeclarado: Boolean(datos?.sii?.declarado) });
+  }
+  // Lo de un gasto general que ya se asignó a una sede se cuenta en esa sede.
+  const ids = (generales.data ?? []).map(g => g.id);
+  const asignado = new Map<string, number>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = await supabase.from("gastos_asignaciones").select("gasto_id,monto").eq("tenant_id", tenantId)
+      .in("gasto_id", ids.slice(i, i + 50)).is("anulado_en", null);
+    for (const x of r.data ?? []) asignado.set(x.gasto_id, (asignado.get(x.gasto_id) ?? 0) + Number(x.monto));
+  }
+  const netos = ((generales.data ?? []) as GastoSimple[]).map(g => ({ ...g, monto: Math.max(0, g.monto - (asignado.get(g.id) ?? 0)) }));
+  return { mes, filas, generales: netos };
+}

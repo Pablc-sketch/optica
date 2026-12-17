@@ -6,6 +6,8 @@ import { evaluarPunto, resumirPorGrupo, type FilaRentabilidad } from "@/lib/rent
 import { contarInscritos, leerBases, leerRentabilidad, operativosConContacto, type OperativoIA } from "@/lib/asistente/datos";
 import { estimarCombustible, pendientesDeOperativos, promediosPropios, REFERENCIA_CHILE } from "@/lib/pendientes-operativos";
 import { CAMPOS_EDITABLES, COSTOS, validarCambios, type Cambios, type Propuesta } from "@/lib/cambios-operativo";
+import { cargarCajaSimple } from "@/lib/datos-caja-simple";
+import { candidatosDiferencia, categoriaCorta, claseGasto } from "@/lib/caja-simple";
 
 // Herramientas de SOLO LECTURA del asistente. Cada una trabaja con la sesión
 // del usuario y su óptica: no hay forma de pedir datos de otra óptica, y
@@ -302,5 +304,29 @@ export function crearHerramientas(
     },
   });
 
-  return [listar, detalle, comparar, evaluar, pendientes, costos, combustible, proponer, recordar] as const;
+  const revisarCaja = betaTool({
+    name: "revisar_caja",
+    description:
+      "Revisa la caja: cuánto hay de verdad en Mercado Pago y en efectivo contra lo que dice Lentia (cada cuenta por separado), a dónde se va la venta del chequeo (laboratorio, marcos, IVA, comisiones, gastos, utilidad), y lo que la revisión automática marcó (pagos repetidos, marcos de stock pagados otra vez, días de operativo sin equipos/comida/bencina, IVA estimado, costo de Fides sin confirmar). También sugiere qué movimientos anotados podrían explicar una diferencia. Úsala cuando pregunten por la caja, un descuadre, a dónde se fue la plata o por qué no se gana más. Solo sugiere: nunca registra ni borra nada; el usuario decide.",
+    inputSchema: { type: "object", properties: { chequeo_id: { type: "string" } }, additionalProperties: false },
+    run: async ({ chequeo_id }) => {
+      const d = await cargarCajaSimple(supabase as never, tenantId, hoy, chequeo_id);
+      const cuenta = (c: NonNullable<typeof d.cuentas>["mp"]) => ({ estado: c.estado, hay: c.real, lentia_dice: c.lentia, diferencia: c.diferencia, nueva_desde_lectura_anterior: c.nueva, leido_en: c.lecturaEn });
+      // Solo datos del negocio: montos, fechas, categorías y nombres de sedes. Nada de pacientes.
+      const salidas = d.gastos.concat().sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 120)
+        .map(g => ({ id: g.id, monto: g.monto, texto: `${g.fecha} · ${categoriaCorta(g)} · ${g.descripcion.slice(0, 60)}`, clase: claseGasto(g) }));
+      const dif = d.cuentas?.mp.diferencia ?? 0;
+      return JSON.stringify({
+        hoy, chequeo: d.chequeo?.nombre ?? null,
+        mercado_pago: d.cuentas ? cuenta(d.cuentas.mp) : null, efectivo: d.cuentas ? cuenta(d.cuentas.efectivo) : null,
+        caja_total: d.cuentas?.total ?? null,
+        venta_del_chequeo: d.venta, gastos_por_categoria: d.categorias, iva: d.iva, fides_sin_confirmar: d.fidesSinConfirmar,
+        alertas: d.alertas.map(a => ({ tipo: a.tipo, gravedad: a.gravedad, texto: a.texto, monto: a.monto })),
+        posibles_explicaciones_mp: dif > 0 ? candidatosDiferencia(dif, salidas, 1000).slice(0, 5) : [],
+        regla: "Sugiere con preguntas tipo «¿este pago de $X salió de verdad?». Opciones para el usuario: vincular a un gasto existente, crear gasto, es otra cosa, dejar pendiente. No registres nada.",
+      });
+    },
+  });
+
+  return [listar, detalle, comparar, evaluar, pendientes, costos, combustible, proponer, recordar, revisarCaja] as const;
 }

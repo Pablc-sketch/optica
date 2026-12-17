@@ -124,7 +124,19 @@ export async function actualizarSaldoPorReporte(tenant:string,opciones:{cierreAn
   // Solo para la cuenta cuyo filtro de avisos se verificó en Gmail.
   const filtroGmailVerificado=process.env.MERCADOPAGO_REPORTES_FILTRO_GMAIL_TENANT===tenant;
   if(!filtroGmailVerificado&&r.error_codigo==='AVISO_REPORTE_NO_DESACTIVADO')return {estado:'error',codigo:r.error_codigo};
-  if(!opciones.cierreAnterior&&r.tarea_id&&r.periodo_hasta&&r.estado!=='verificado'){
+  // Una tarea generada antes de la última solicitud quedó huérfana (la solicitud
+  // nueva falló antes de guardar su propia tarea). Validarla para siempre dejaba
+  // el saldo pegado en FECHA_GENERACION_INVALIDA; se descarta y se pide otra.
+  let tareaVigente=Boolean(r.tarea_id&&r.periodo_hasta&&r.estado!=='verificado');
+  if(!opciones.cierreAnterior&&tareaVigente){
+   const meta=validarMeta(await reporteJSON(`${BASE}/task/${r.tarea_id}`),collector,r.periodo_desde,r.periodo_hasta,r.tarea_id);
+   const generadoAntes=typeof meta.generation_date==='string'?Date.parse(meta.generation_date):NaN;
+   if(r.solicitado_en&&Number.isFinite(generadoAntes)&&generadoAntes<Date.parse(r.solicitado_en)-60000){
+    await guardar({tarea_id:null,estado:'error',error_codigo:'TAREA_ANTERIOR_DESCARTADA'});
+    tareaVigente=false;
+   }
+  }
+  if(!opciones.cierreAnterior&&tareaVigente){
    const meta=validarMeta(await reporteJSON(`${BASE}/task/${r.tarea_id}`),collector,r.periodo_desde,r.periodo_hasta,r.tarea_id);
    if(['pending','taken','processing','created','scheduled','data-ready'].includes(String(meta.status))){await guardar({estado:'preparando',error_codigo:null});return;}
    if(meta.status!=='processed')throw new ReporteMPInvalido(`GENERACION_${typeof meta.status==='string'&&/^[a-z_]{1,35}$/.test(meta.status)?meta.status:'ESTADO_INVALIDO'}`);
@@ -149,7 +161,9 @@ export async function actualizarSaldoPorReporte(tenant:string,opciones:{cierreAn
   }
   // Una tarea a la vez; se solicita otra cuando se completa y pasan 5 minutos.
   if(!opciones.cierreAnterior&&r.solicitado_en&&Date.now()-Date.parse(r.solicitado_en)<5*60000)return;
-  await guardar({solicitado_en:new Date().toISOString()});
+  // Al pedir un reporte nuevo se suelta la tarea anterior en el mismo paso, para
+  // que un fallo intermedio no deje una tarea vieja con una fecha de solicitud nueva.
+  await guardar({solicitado_en:new Date().toISOString(),tarea_id:null});
   await configurarColumnas();
   // La API de reportes exige UTC a segundos (rechaza fracciones de segundo).
   const hasta=new Date(opciones.cierreAnterior?Date.parse(inicioDelDia(hoyEnChile()))-1000:Date.now()-120000).toISOString().replace(/\.\d{3}Z$/,'Z');

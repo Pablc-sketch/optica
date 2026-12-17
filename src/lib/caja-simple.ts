@@ -1,0 +1,309 @@
+// La caja en simple: cuánto hay de verdad, cuánto dice Lentia que debería
+// haber y, si no calza, en qué cuenta y por qué podría ser.
+//
+// Reglas que este archivo cuida (pedidas por administración):
+// - Mercado Pago y efectivo se cuadran por separado. Un +20.000 en una y un
+//   −20.000 en la otra NO es "cuadrado": son dos descuadres.
+// - Sin una lectura de hoy (saldo de Mercado Pago o conteo del sobre) la
+//   cuenta queda "Por verificar", nunca "Cuadra".
+// - Venta no es cobro y caja no es utilidad. Pagar a Fides, comprar marcos
+//   para stock, pagar el F29, retirar o ahorrar mueve la caja pero no es un
+//   gasto nuevo del resultado (ese costo ya está en lo vendido).
+// - Todo en pesos enteros.
+
+export type CategoriaCorta = "Laboratorio" | "Marcos" | "Equipos" | "Comida" | "Transporte" | "Otros";
+export const CATEGORIAS: readonly CategoriaCorta[] = ["Laboratorio", "Marcos", "Equipos", "Comida", "Transporte", "Otros"];
+
+// Qué es una salida de plata, para saber si toca la utilidad.
+//  - gasto: costo del período (comida, bencina, arriendo de equipos…).
+//  - pago_laboratorio / pago_marcos: pago de un costo que ya se descontó en
+//    lo vendido (costo de las OT). Baja caja, no utilidad.
+//  - compra_stock: marcos o insumos que quedan en inventario. Baja caja; la
+//    utilidad baja recién cuando ese marco se vende.
+//  - impuesto: pago del F29. El IVA ya se restó de la utilidad.
+export type ClaseSalida = "gasto" | "pago_laboratorio" | "pago_marcos" | "compra_stock" | "impuesto";
+
+export type GastoSimple = {
+  id: string; fecha: string; descripcion: string; monto: number; categoria: string;
+  caja?: string | null; operativo_id?: string | null; chequeo_id?: string | null;
+};
+
+const normal = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+export function claseGasto(g: { descripcion: string; categoria: string }): ClaseSalida {
+  const d = g.descripcion;
+  if (d.startsWith("SII F29 · ")) return "impuesto";
+  if (d.startsWith("Fides · ")) return "pago_laboratorio";
+  if (d.startsWith("Marcos · ")) return "pago_marcos";
+  if (g.categoria === "compra_inventario" || d.startsWith("Reposición de marcos · ")) return "compra_stock";
+  return "gasto";
+}
+
+// Pocas categorías a propósito. El orden importa: "comida del equipo" es
+// comida, no arriendo de equipos; "bencina para llevar los equipos" es
+// transporte.
+export function categoriaCorta(g: { descripcion: string; categoria: string }): CategoriaCorta {
+  const d = g.descripcion;
+  const t = normal(d);
+  if (d.startsWith("Fides · ") || /\b(fides|laboratorio|cristal(es)?|lentes? de laboratorio)\b/.test(t)) return "Laboratorio";
+  if (d.startsWith("Marcos · ") || d.startsWith("Reposición de marcos · ") || /\b(marcos?|armazon(es)?)\b/.test(t)) return "Marcos";
+  if (d.startsWith("Costo operativo · costo_comida · ") || d.startsWith("Costo operativo · costo_viaticos · ")
+    || /\b(comida|almuerzo|colacion(es)?|once|desayuno|cena|viatico(s)?|cafe|bebida(s)?)\b/.test(t)) return "Comida";
+  if (/^Costo operativo · costo_(transporte|peajes|hospedaje) · /.test(d)
+    || /\b(bencina|combustible|petroleo|diesel|peaje(s)?|tag|estacionamiento|uber|taxi|pasaje(s)?|traslado|transporte|hospedaje)\b/.test(t)) return "Transporte";
+  if (d.startsWith("Costo operativo · costo_equipos · ") || /^arriendo de equipos?\b/i.test(d.trim())
+    || (g.categoria === "arriendo" && /\bequipos?\b/.test(t)) || /\b(autorrefractometro|refractometro|cartilla|equipo(s)?)\b/.test(t)) return "Equipos";
+  return "Otros";
+}
+
+export type Lectura = { real: number; libro: number; en: string };
+export type EstadoCuenta = "cuadra" | "sobra" | "falta" | "por_verificar";
+export type CuentaConciliada = {
+  real: number | null;          // lo que hay de verdad (última lectura)
+  lentia: number;               // lo que dice el libro de Lentia ahora
+  diferencia: number | null;    // real − libro; + sobra, − falta
+  nueva: number | null;         // parte de la diferencia aparecida desde la lectura anterior
+  lecturaEn: string | null;
+  estado: EstadoCuenta;
+  motivo: string;
+};
+
+const diaChile = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago" }).format(new Date(iso));
+
+// Conciliación de UNA cuenta al mismo corte. El libro (lo que dice Lentia)
+// parte en cero cuando empezó Lentia y suma entradas menos salidas, así que
+// "esperado" = saldo inicial confirmado (0) + entradas − salidas = libro.
+// La última lectura real se compara contra el libro de ahora; si entre la
+// lectura y ahora hubo movimientos, se proyecta la lectura con esos
+// movimientos para que ambos números sean del mismo corte.
+export function conciliarCuenta(
+  lecturas: Lectura[], libroAhora: number, hoy: string, tolerancia = 0,
+): CuentaConciliada {
+  const orden = [...lecturas].filter(l => Number.isFinite(Date.parse(l.en))).sort((a, b) => Date.parse(a.en) - Date.parse(b.en));
+  const ultima = orden.at(-1);
+  if (!ultima) return { real: null, lentia: libroAhora, diferencia: null, nueva: null, lecturaEn: null,
+    estado: "por_verificar", motivo: "Falta anotar cuánto hay de verdad." };
+  // Mismo corte: lo que había en la lectura más lo que entró y salió después.
+  const real = ultima.real + (libroAhora - ultima.libro);
+  const diferencia = real - libroAhora;
+  const anterior = orden.at(-2);
+  const nueva = anterior ? diferencia - (anterior.real - anterior.libro) : diferencia;
+  if (diaChile(ultima.en) !== hoy) return { real, lentia: libroAhora, diferencia, nueva, lecturaEn: ultima.en,
+    estado: "por_verificar", motivo: "La última lectura no es de hoy." };
+  const estado: EstadoCuenta = Math.abs(diferencia) <= tolerancia ? "cuadra" : diferencia > 0 ? "sobra" : "falta";
+  return { real, lentia: libroAhora, diferencia, nueva, lecturaEn: ultima.en, estado,
+    motivo: estado === "cuadra" ? "Calza con Lentia." : estado === "sobra" ? "Hay más de lo que dice Lentia." : "Hay menos de lo que dice Lentia." };
+}
+
+// La caja total cuadra solo si CADA cuenta cuadra. Nunca se compensan.
+export function estadoCaja(mp: CuentaConciliada, efectivo: CuentaConciliada) {
+  const real = mp.real !== null && efectivo.real !== null ? mp.real + efectivo.real : null;
+  const lentia = mp.lentia + efectivo.lentia;
+  const estados = [mp.estado, efectivo.estado];
+  const estado: "cuadra" | "descuadre" | "por_verificar" = estados.includes("por_verificar") ? "por_verificar"
+    : estados.every(e => e === "cuadra") ? "cuadra" : "descuadre";
+  const opuestas = mp.diferencia !== null && efectivo.diferencia !== null
+    && Math.sign(mp.diferencia) * Math.sign(efectivo.diferencia) < 0;
+  return { real, lentia, estado, opuestas };
+}
+
+// Agrupa las salidas del período: lo que es gasto (baja utilidad) por
+// categoría, y aparte lo que solo mueve caja.
+export function agruparSalidas(gastos: Pick<GastoSimple, "descripcion" | "categoria" | "monto">[]) {
+  const porCategoria = Object.fromEntries(CATEGORIAS.map(c => [c, 0])) as Record<CategoriaCorta, number>;
+  const fuera: Record<Exclude<ClaseSalida, "gasto">, number> = { pago_laboratorio: 0, pago_marcos: 0, compra_stock: 0, impuesto: 0 };
+  for (const g of gastos) {
+    const clase = claseGasto(g);
+    if (clase === "gasto") porCategoria[categoriaCorta(g)] += g.monto;
+    else fuera[clase] += g.monto;
+  }
+  const gastos_ = CATEGORIAS.reduce((s, c) => s + porCategoria[c], 0);
+  const soloCaja = fuera.pago_laboratorio + fuera.pago_marcos + fuera.compra_stock + fuera.impuesto;
+  return { porCategoria, gastos: gastos_, fuera, soloCaja };
+}
+
+// Utilidad del período. Venta y costo de lo vendido van en la misma base
+// (con IVA incluido en la venta; el IVA se resta aparte). La compra de
+// stock NO se resta: el marco se descuenta cuando se vende (costoMarcos).
+export function utilidadPeriodo(p: {
+  vendido: number; iva: number; costoLaboratorio: number; costoMarcos: number;
+  comisionTarjeta: number; comisionVentas: number; gastos: number;
+}) {
+  return p.vendido - p.iva - p.costoLaboratorio - p.costoMarcos - p.comisionTarjeta - p.comisionVentas - p.gastos;
+}
+
+// IVA incluido en una venta bruta (19/119), redondeado a peso.
+export const ivaIncluido = (bruto: number) => Math.round(bruto * 19 / 119);
+
+export type Alerta = { tipo: string; gravedad: "alta" | "media"; texto: string; monto?: number; ids?: string[] };
+
+type OperativoAlerta = { id: string; nombre: string; fecha: string; fecha_fin: string | null;
+  costo_equipos?: number | null; costo_comida?: number | null; costo_transporte?: number | null; chequeo_id?: string | null };
+
+const dias = (desde: string, hasta: string) => {
+  const r: string[] = [];
+  for (let t = Date.parse(desde + "T12:00:00Z"); t <= Date.parse(hasta + "T12:00:00Z") && r.length < 31; t += 86400000)
+    r.push(new Date(t).toISOString().slice(0, 10));
+  return r;
+};
+
+// Revisión automática: no registra nada, solo señala lo que no calza.
+export function alertasCaja(d: {
+  gastos: GastoSimple[];
+  operativos: OperativoAlerta[];
+  marcosDeStockPorOperativo?: Record<string, number>; // marcos vendidos que salieron del stock
+  libro?: { efectivo: number; digital: number };
+  cuentas?: { mp: CuentaConciliada; efectivo: CuentaConciliada };
+}): Alerta[] {
+  const alertas: Alerta[] = [];
+  const nombre = new Map(d.operativos.map(o => [o.id, o.nombre]));
+
+  // 1. Mismo pago anotado dos veces (mismo monto, misma descripción, ±1 día).
+  const vistos = new Map<string, GastoSimple>();
+  for (const g of [...d.gastos].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+    for (const delta of [0, -1]) {
+      const f = new Date(Date.parse(g.fecha + "T12:00:00Z") + delta * 86400000).toISOString().slice(0, 10);
+      const previo = vistos.get(`${g.monto}|${normal(g.descripcion)}|${f}`);
+      if (previo) { alertas.push({ tipo: "duplicado", gravedad: "alta", monto: g.monto, ids: [previo.id, g.id],
+        texto: `"${g.descripcion}" por $${g.monto.toLocaleString("es-CL")} está anotado dos veces.` }); break; }
+    }
+    vistos.set(`${g.monto}|${normal(g.descripcion)}|${g.fecha}`, g);
+  }
+
+  // 2. Marcos pagados por sede cuando salieron del stock: ya se pagaron al
+  //    comprarlos, así que ese pago probablemente no salió de la cuenta.
+  const comprasStock = d.gastos.filter(g => claseGasto(g) === "compra_stock").reduce((s, g) => s + g.monto, 0);
+  for (const [op, monto] of sumarPor(d.gastos.filter(g => claseGasto(g) === "pago_marcos" && g.operativo_id), g => g.operativo_id!)) {
+    if ((d.marcosDeStockPorOperativo?.[op] ?? 0) > 0 && comprasStock > 0)
+      alertas.push({ tipo: "marcos_de_stock", gravedad: "alta", monto,
+        ids: d.gastos.filter(g => g.operativo_id === op && claseGasto(g) === "pago_marcos").map(g => g.id),
+        texto: `Pago de marcos de ${nombre.get(op) ?? "una sede"} por $${monto.toLocaleString("es-CL")}: esos marcos salieron del stock, que ya se pagó al comprarlo. ¿Salió de verdad esta plata?` });
+  }
+
+  // 3. Más de un pago a laboratorio para la misma sede.
+  for (const [op, pagos] of agruparPor(d.gastos.filter(g => claseGasto(g) === "pago_laboratorio" && g.operativo_id), g => g.operativo_id!)) {
+    if (pagos.length > 1) alertas.push({ tipo: "laboratorio_repetido", gravedad: "media", ids: pagos.map(p => p.id),
+      monto: pagos.reduce((s, p) => s + p.monto, 0),
+      texto: `${nombre.get(op) ?? "Una sede"} tiene ${pagos.length} pagos a laboratorio por $${pagos.reduce((s, p) => s + p.monto, 0).toLocaleString("es-CL")} en total. Revisa si es un abono y un saldo o el mismo pago dos veces.` });
+  }
+
+  // 4. Todo día de operativo tiene detrás arriendo de equipos, comida y bencina.
+  for (const op of d.operativos) {
+    const propios = d.gastos.filter(g => g.operativo_id === op.id || (op.chequeo_id && g.chequeo_id === op.chequeo_id && !g.operativo_id));
+    const tiene = (c: CategoriaCorta) => propios.some(g => categoriaCorta(g) === c);
+    const faltan: string[] = [];
+    if (!tiene("Equipos") && !(op.costo_equipos && op.costo_equipos > 0)) faltan.push("arriendo de equipos");
+    if (!tiene("Comida") && !(op.costo_comida && op.costo_comida > 0)) faltan.push("comida");
+    if (!tiene("Transporte") && !(op.costo_transporte && op.costo_transporte > 0)) faltan.push("bencina");
+    if (faltan.length) alertas.push({ tipo: "dia_sin_gastos", gravedad: "media",
+      texto: `${op.nombre} (${dias(op.fecha, op.fecha_fin ?? op.fecha).length} día${op.fecha_fin && op.fecha_fin !== op.fecha ? "s" : ""}) no tiene ${unir(faltan)}. Probablemente no se anotó.` });
+  }
+
+  // 5. Un libro negativo es imposible: falta una entrada o sobra una salida.
+  if (d.libro) for (const [cuenta, valor] of [["Mercado Pago", d.libro.digital], ["Efectivo", d.libro.efectivo]] as const)
+    if (valor < 0) alertas.push({ tipo: "libro_negativo", gravedad: "alta", monto: valor,
+      texto: `Lentia dice que en ${cuenta} hay $${valor.toLocaleString("es-CL")}. Eso no puede ser: hay salidas anotadas de más o entradas sin anotar.` });
+
+  // 6. Descuadre por cuenta, cada una por su lado.
+  if (d.cuentas) {
+    for (const [cuenta, c] of [["Mercado Pago", d.cuentas.mp], ["Efectivo", d.cuentas.efectivo]] as const)
+      if ((c.estado === "sobra" || c.estado === "falta") && c.diferencia !== null)
+        alertas.push({ tipo: "descuadre", gravedad: "alta", monto: c.diferencia,
+          texto: `${cuenta}: ${c.estado === "sobra" ? "sobran" : "faltan"} $${Math.abs(c.diferencia).toLocaleString("es-CL")} respecto de Lentia.` });
+    const e = estadoCaja(d.cuentas.mp, d.cuentas.efectivo);
+    if (e.opuestas) alertas.push({ tipo: "descuadres_opuestos", gravedad: "media",
+      texto: "Una cuenta tiene de más y la otra de menos. Puede ser efectivo depositado en Mercado Pago (o al revés) sin anotar." });
+  }
+  return alertas.sort((a, b) => (a.gravedad === b.gravedad ? Math.abs(b.monto ?? 0) - Math.abs(a.monto ?? 0) : a.gravedad === "alta" ? -1 : 1));
+}
+
+function agruparPor<T>(xs: T[], k: (x: T) => string) {
+  const m = new Map<string, T[]>();
+  for (const x of xs) m.set(k(x), [...(m.get(k(x)) ?? []), x]);
+  return m;
+}
+function sumarPor<T extends { monto: number }>(xs: T[], k: (x: T) => string) {
+  return new Map([...agruparPor(xs, k)].map(([c, v]) => [c, v.reduce((s, x) => s + x.monto, 0)]));
+}
+const unir = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ni ${xs.at(-1)}`;
+
+// Candidatos para explicar una diferencia de una cuenta: salidas anotadas
+// cuya suma coincide con la diferencia (sobra plata → quizá esas salidas
+// no ocurrieron). Devuelve combinaciones de hasta 3 movimientos.
+export function candidatosDiferencia(diferencia: number, movimientos: { id: string; monto: number; texto: string }[], tolerancia = 0) {
+  const objetivo = Math.abs(diferencia);
+  const xs = movimientos.filter(m => m.monto > 0 && m.monto <= objetivo + tolerancia).slice(0, 60);
+  const r: { ids: string[]; total: number; textos: string[] }[] = [];
+  const cerca = (t: number) => Math.abs(t - objetivo) <= tolerancia;
+  for (let i = 0; i < xs.length; i++) {
+    if (cerca(xs[i].monto)) r.push({ ids: [xs[i].id], total: xs[i].monto, textos: [xs[i].texto] });
+    for (let j = i + 1; j < xs.length; j++) {
+      const t2 = xs[i].monto + xs[j].monto;
+      if (cerca(t2)) r.push({ ids: [xs[i].id, xs[j].id], total: t2, textos: [xs[i].texto, xs[j].texto] });
+      for (let k = j + 1; k < xs.length && r.length < 10; k++) {
+        const t3 = t2 + xs[k].monto;
+        if (cerca(t3)) r.push({ ids: [xs[i].id, xs[j].id, xs[k].id], total: t3, textos: [xs[i].texto, xs[j].texto, xs[k].texto] });
+      }
+    }
+    if (r.length >= 10) break;
+  }
+  return r;
+}
+
+// ¿A dónde se va cada peso vendido? Se arma con los mismos números del
+// chequeo (Operativos y Caja usan la misma cuenta). "Gastos" es lo que queda
+// entre la venta y la utilidad después de los costos de lo vendido, así la
+// suma siempre cierra con la utilidad que muestra Lentia.
+export type ResumenVentaChequeo = {
+  vendido: number; cobrado: number; porCobrar: number; utilidad: number; iva: number; comisionVentas: number;
+  filas: { desglose: { totalCristales: number; totalArmazones: number; totalOtros: number }; comisionTarjeta: number }[];
+};
+export function desgloseVenta(n: ResumenVentaChequeo) {
+  const suma = (f: (x: ResumenVentaChequeo["filas"][number]) => number) => n.filas.reduce((s, x) => s + f(x), 0);
+  const laboratorio = suma(f => f.desglose.totalCristales);
+  const marcos = suma(f => f.desglose.totalArmazones);
+  const otrosProductos = suma(f => f.desglose.totalOtros);
+  const comisiones = suma(f => f.comisionTarjeta) + n.comisionVentas;
+  const gastos = n.vendido - laboratorio - marcos - otrosProductos - comisiones - n.utilidad;
+  const utilidad = n.utilidad - n.iva; // después de IVA: la que de verdad queda
+  const partes = [
+    { clave: "laboratorio", titulo: "Laboratorio (Fides)", monto: laboratorio },
+    { clave: "marcos", titulo: "Marcos vendidos", monto: marcos + otrosProductos },
+    { clave: "iva", titulo: "IVA", monto: n.iva },
+    { clave: "comisiones", titulo: "Comisiones (tarjeta y venta)", monto: comisiones },
+    { clave: "gastos", titulo: "Gastos del operativo", monto: gastos },
+    { clave: "utilidad", titulo: "Utilidad", monto: utilidad },
+  ].map(p => ({ ...p, pct: n.vendido > 0 ? Math.round(p.monto * 1000 / n.vendido) / 10 : 0 }));
+  return { vendido: n.vendido, cobrado: n.cobrado, porCobrar: n.porCobrar, laboratorio, marcos: marcos + otrosProductos,
+    comisiones, gastos, iva: n.iva, utilidad, partes };
+}
+
+// Gastos del operativo por categoría corta: lo planificado en la sede
+// (costo_*) más lo anotado como gasto que no es pago de un costo.
+const CLAVE_CATEGORIA: Record<string, CategoriaCorta> = {
+  costo_equipos: "Equipos", costo_comida: "Comida", costo_viaticos: "Comida",
+  costo_transporte: "Transporte", costo_peajes: "Transporte", costo_hospedaje: "Transporte",
+  costo_arriendo: "Otros", costo_ayudante: "Otros", costo_otros: "Otros",
+};
+export function gastosPorCategoria(
+  sedes: Record<string, unknown>[], anotados: Pick<GastoSimple, "descripcion" | "categoria" | "monto">[], totalGastos?: number,
+) {
+  const r = Object.fromEntries(CATEGORIAS.map(c => [c, 0])) as Record<CategoriaCorta, number>;
+  for (const s of sedes) for (const [clave, cat] of Object.entries(CLAVE_CATEGORIA)) {
+    const v = Number(s[clave] ?? 0);
+    if (Number.isFinite(v)) r[cat] += v;
+  }
+  for (const g of anotados) if (claseGasto(g) === "gasto" && !g.descripcion.startsWith("Costo operativo · ")) r[categoriaCorta(g)] += g.monto;
+  // Si algo quedó fuera (ajustes, coberturas), se muestra como Otros para
+  // que la suma calce con el total de gastos de la utilidad.
+  if (totalGastos !== undefined) r.Otros += totalGastos - CATEGORIAS.reduce((s, c) => s + r[c], 0);
+  return r;
+}
+
+// Lentia estima el IVA como 19/119 de todo lo vendido cuando el mes no
+// está declarado: no descuenta el crédito de las facturas de Fides y de los
+// marcos. Esto da el rango para no confiar a ciegas en un solo número.
+export function rangoIva(ivaLentia: number, comprasConFactura: number, declarado: boolean) {
+  const credito = declarado ? 0 : ivaIncluido(comprasConFactura);
+  return { lentia: ivaLentia, conCredito: Math.max(0, ivaLentia - credito), credito, declarado };
+}
