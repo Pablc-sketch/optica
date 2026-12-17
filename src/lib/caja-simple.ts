@@ -135,7 +135,8 @@ export function utilidadPeriodo(p: {
 // IVA incluido en una venta bruta (19/119), redondeado a peso.
 export const ivaIncluido = (bruto: number) => Math.round(bruto * 19 / 119);
 
-export type Alerta = { tipo: string; gravedad: "alta" | "media"; texto: string; monto?: number; ids?: string[] };
+export type Alerta = { tipo: string; gravedad: "alta" | "media"; texto: string; monto?: number; ids?: string[];
+  operativoId?: string; cuenta?: "mp" | "efectivo" };
 
 type OperativoAlerta = { id: string; nombre: string; fecha: string; fecha_fin: string | null;
   costo_equipos?: number | null; costo_comida?: number | null; costo_transporte?: number | null; chequeo_id?: string | null };
@@ -164,7 +165,7 @@ export function alertasCaja(d: {
     for (const delta of [0, -1]) {
       const f = new Date(Date.parse(g.fecha + "T12:00:00Z") + delta * 86400000).toISOString().slice(0, 10);
       const previo = vistos.get(`${g.monto}|${normal(g.descripcion)}|${g.operativo_id ?? g.chequeo_id ?? ""}|${f}`);
-      if (previo) { alertas.push({ tipo: "duplicado", gravedad: "media", monto: g.monto, ids: [previo.id, g.id],
+      if (previo) { alertas.push({ tipo: "duplicado", gravedad: "media", monto: g.monto, ids: [previo.id, g.id], operativoId: g.operativo_id ?? undefined,
         texto: `"${g.descripcion}" por $${g.monto.toLocaleString("es-CL")} aparece dos veces seguidas. ¿Es el mismo pago anotado dos veces?` }); break; }
     }
     vistos.set(`${g.monto}|${normal(g.descripcion)}|${g.operativo_id ?? g.chequeo_id ?? ""}|${g.fecha}`, g);
@@ -175,14 +176,14 @@ export function alertasCaja(d: {
   const comprasStock = d.gastos.filter(g => claseGasto(g) === "compra_stock").reduce((s, g) => s + g.monto, 0);
   for (const [op, monto] of sumarPor(d.gastos.filter(g => claseGasto(g) === "pago_marcos" && g.operativo_id), g => g.operativo_id!)) {
     if ((d.marcosDeStockPorOperativo?.[op] ?? 0) > 0 && comprasStock > 0)
-      alertas.push({ tipo: "marcos_de_stock", gravedad: "alta", monto,
+      alertas.push({ tipo: "marcos_de_stock", gravedad: "alta", monto, operativoId: op,
         ids: d.gastos.filter(g => g.operativo_id === op && claseGasto(g) === "pago_marcos").map(g => g.id),
         texto: `Pago de marcos de ${nombre.get(op) ?? "una sede"} por $${monto.toLocaleString("es-CL")}: esos marcos salieron del stock, que ya se pagó al comprarlo. ¿Salió de verdad esta plata?` });
   }
 
   // 3. Más de un pago a laboratorio para la misma sede.
   for (const [op, pagos] of agruparPor(d.gastos.filter(g => claseGasto(g) === "pago_laboratorio" && g.operativo_id), g => g.operativo_id!)) {
-    if (pagos.length > 1) alertas.push({ tipo: "laboratorio_repetido", gravedad: "media", ids: pagos.map(p => p.id),
+    if (pagos.length > 1) alertas.push({ tipo: "laboratorio_repetido", gravedad: "media", ids: pagos.map(p => p.id), operativoId: op,
       monto: pagos.reduce((s, p) => s + p.monto, 0),
       texto: `${nombre.get(op) ?? "Una sede"} tiene ${pagos.length} pagos a laboratorio por $${pagos.reduce((s, p) => s + p.monto, 0).toLocaleString("es-CL")} en total. Revisa si es un abono y un saldo o el mismo pago dos veces.` });
   }
@@ -195,20 +196,20 @@ export function alertasCaja(d: {
     if (!tiene("Equipos") && !(op.costo_equipos && op.costo_equipos > 0)) faltan.push("arriendo de equipos");
     if (!tiene("Comida") && !(op.costo_comida && op.costo_comida > 0)) faltan.push("comida");
     if (!tiene("Transporte") && !(op.costo_transporte && op.costo_transporte > 0)) faltan.push("bencina");
-    if (faltan.length) alertas.push({ tipo: "dia_sin_gastos", gravedad: "media",
+    if (faltan.length) alertas.push({ tipo: "dia_sin_gastos", gravedad: "media", operativoId: op.id,
       texto: `${op.nombre} (${dias(op.fecha, op.fecha_fin ?? op.fecha).length} día${op.fecha_fin && op.fecha_fin !== op.fecha ? "s" : ""}) no tiene ${unir(faltan)}. Probablemente no se anotó.` });
   }
 
   // 5. Un libro negativo es imposible: falta una entrada o sobra una salida.
-  if (d.libro) for (const [cuenta, valor] of [["Mercado Pago", d.libro.digital], ["Efectivo", d.libro.efectivo]] as const)
-    if (valor < 0) alertas.push({ tipo: "libro_negativo", gravedad: "alta", monto: valor,
+  if (d.libro) for (const [cuenta, valor, clave] of [["Mercado Pago", d.libro.digital, "mp"], ["Efectivo", d.libro.efectivo, "efectivo"]] as const)
+    if (valor < 0) alertas.push({ tipo: "libro_negativo", gravedad: "alta", monto: valor, cuenta: clave,
       texto: `Lentia dice que en ${cuenta} hay $${valor.toLocaleString("es-CL")}. Eso no puede ser: hay salidas anotadas de más o entradas sin anotar.` });
 
   // 6. Descuadre por cuenta, cada una por su lado.
   if (d.cuentas) {
-    for (const [cuenta, c] of [["Mercado Pago", d.cuentas.mp], ["Efectivo", d.cuentas.efectivo]] as const)
+    for (const [cuenta, c, clave] of [["Mercado Pago", d.cuentas.mp, "mp"], ["Efectivo", d.cuentas.efectivo, "efectivo"]] as const)
       if ((c.estado === "sobra" || c.estado === "falta") && c.diferencia !== null)
-        alertas.push({ tipo: "descuadre", gravedad: "alta", monto: c.diferencia,
+        alertas.push({ tipo: "descuadre", gravedad: "alta", monto: c.diferencia, cuenta: clave,
           texto: `${cuenta}: ${c.estado === "sobra" ? "sobran" : "faltan"} $${Math.abs(c.diferencia).toLocaleString("es-CL")} respecto de Lentia.` });
     const e = estadoCaja(d.cuentas.mp, d.cuentas.efectivo);
     if (e.opuestas) alertas.push({ tipo: "descuadres_opuestos", gravedad: "media",
@@ -342,4 +343,58 @@ export function ventaConIva(n: ResumenVentaChequeo, declarado: boolean) {
   const iva = rangoIva(n.iva, bruto.laboratorio + bruto.marcos, declarado);
   const usado = declarado ? iva.lentia : iva.conCredito;
   return { venta: desgloseVenta(n, usado), iva, sedes: porSede(n, usado) };
+}
+
+// Rentabilidad: de cada $100 vendidos, cuánto queda limpio después de
+// laboratorio, marcos, IVA, comisiones y gastos. Un decimal.
+export function rentabilidad(utilidad: number, vendido: number) {
+  if (!(vendido > 0)) return null;
+  const pct = Math.round(utilidad * 1000 / vendido) / 10;
+  const nivel = pct < 0 ? "perdida" : pct < 10 ? "baja" : pct < 20 ? "justa" : "buena";
+  const texto = { perdida: "Pérdida: lo vendido no alcanzó a cubrir los costos.",
+    baja: "Baja: queda poco para ahorrar o repartir.",
+    justa: "Justa: deja algo, pero cualquier gasto extra se la come.",
+    buena: "Buena: sobre 20% hay espacio para ahorrar y repartir." }[nivel];
+  return { pct, nivel: nivel as "perdida" | "baja" | "justa" | "buena", texto,
+    frase: `De cada $100 que vendiste te ${pct < 0 ? "faltaron" : "quedaron"} $${Math.abs(pct).toLocaleString("es-CL")} limpios.` };
+}
+
+// Lista de lo que falta cuadrar, armada desde la revisión automática. Cada
+// fila lleva al lugar exacto donde se corrige. No cambia nada por sí sola.
+export type PorCuadrar = { clave: string; titulo: string; detalle: string; monto?: number; href: string; gravedad: "alta" | "media" };
+export function listaPorCuadrar(alertas: Alerta[], extra: { fidesSinConfirmar?: { id: string; nombre: string }[]; nombres?: Record<string, string> } = {}) {
+  const $ = (n: number) => `$${Math.abs(n).toLocaleString("es-CL")}`;
+  const nombre = (id?: string) => (id && extra.nombres?.[id]) || "la sede";
+  const gastosDe = (id?: string) => `/caja?ver=gastos&detalle=historial${id ? `&op=${id}` : ""}`;
+  const r: PorCuadrar[] = [];
+  alertas.forEach((a, i) => {
+    const clave = `${a.tipo}-${a.operativoId ?? a.cuenta ?? i}-${i}`;
+    switch (a.tipo) {
+      case "descuadre": {
+        const mp = a.cuenta === "mp"; const m = a.monto ?? 0;
+        r.push({ clave, gravedad: "alta", monto: m, href: `/caja?ver=cuadrar#${mp ? "mercadopago" : "efectivo"}`, detalle: a.texto,
+          titulo: mp ? (m > 0 ? `Mercado Pago tiene ${$(m)} más de lo anotado` : `A Mercado Pago le faltan ${$(m)} de lo anotado`)
+            : (m > 0 ? `Hay ${$(m)} más en efectivo de lo anotado` : `Lentia espera ${$(m)} más en efectivo de lo que contaste`) });
+        break; }
+      case "libro_negativo":
+        r.push({ clave, gravedad: "alta", monto: a.monto, href: `/caja?ver=cuadrar#${a.cuenta === "mp" ? "mercadopago" : "efectivo"}`, detalle: a.texto,
+          titulo: `${a.cuenta === "mp" ? "Mercado Pago" : "Efectivo"} queda negativo en Lentia` }); break;
+      case "duplicado":
+        r.push({ clave, gravedad: a.gravedad, monto: a.monto, href: gastosDe(a.operativoId), detalle: a.texto, titulo: `Posible gasto repetido en ${nombre(a.operativoId)}` }); break;
+      case "laboratorio_repetido":
+        r.push({ clave, gravedad: a.gravedad, monto: a.monto, href: gastosDe(a.operativoId), detalle: a.texto, titulo: `Fides pagado más de una vez en ${nombre(a.operativoId)}` }); break;
+      case "marcos_de_stock":
+        r.push({ clave, gravedad: a.gravedad, monto: a.monto, href: gastosDe(a.operativoId), detalle: a.texto, titulo: `Marcos de stock cobrados como gasto en ${nombre(a.operativoId)}` }); break;
+      case "dia_sin_gastos":
+        r.push({ clave, gravedad: "media", href: a.operativoId ? `/operativos/${a.operativoId}/cierre#costos` : "/operativos", detalle: a.texto,
+          titulo: `Faltan gastos del día en ${nombre(a.operativoId)}` }); break;
+      case "iva_estimado":
+        r.push({ clave, gravedad: "media", href: "/impuestos", detalle: a.texto, titulo: "Anotar el IVA real del mes (F29)" }); break;
+      default: break; // fides_sin_confirmar va por sede; descuadres_opuestos ya está en cada cuenta
+    }
+  });
+  for (const s of extra.fidesSinConfirmar ?? [])
+    r.push({ clave: `fides-${s.id}`, gravedad: "media", href: `/operativos/${s.id}/cierre#costos`, titulo: `Confirmar lo que cobró Fides en ${s.nombre}`,
+      detalle: "El costo de laboratorio sale de las OT. Anota lo que cobró Fides para que la utilidad sea real." });
+  return r.sort((a, b) => a.gravedad === b.gravedad ? Math.abs(b.monto ?? 0) - Math.abs(a.monto ?? 0) : a.gravedad === "alta" ? -1 : 1);
 }
