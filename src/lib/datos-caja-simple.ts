@@ -7,7 +7,7 @@ import { leerTodas } from "./leer-todas";
 import { restarDias } from "./fechas";
 import type { Chequeo, SedeChequeo } from "./chequeos";
 import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
-  type GastoSimple, type Lectura } from "./caja-simple";
+  listaPorCuadrar, rentabilidad, type GastoSimple, type Lectura } from "./caja-simple";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
 const uno = <T,>(v: T | T[] | null | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
@@ -116,7 +116,10 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
 
   const soloCaja = gastos.filter(g => g.fecha >= (chequeo?.desde ?? desde)).reduce((r, g) => {
     const c = claseGasto(g); if (c !== "gasto") r[c] = (r[c] ?? 0) + g.monto; return r; }, {} as Record<string, number>);
-  return { chequeo, chequeos, sedes, datos, venta, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja, gastos: delChequeo, sedesResultado, compartidos };
+  const porCuadrar = listaPorCuadrar(alertas, { fidesSinConfirmar: sedes.filter(s => s.costo_fides_real == null).map(s => ({ id: s.id, nombre: s.nombre })),
+    nombres: Object.fromEntries(sedes.map(s => [s.id, s.nombre])) });
+  const rentab = venta ? rentabilidad(venta.utilidad, venta.vendido) : null;
+  return { chequeo, chequeos, sedes, datos, venta, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja, gastos: delChequeo, sedesResultado, compartidos, porCuadrar, rentab };
 }
 
 // Vista mensual: los chequeos que empezaron en el mes (con la misma cuenta

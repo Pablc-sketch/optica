@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agruparSalidas, alertasCaja, candidatosDiferencia, categoriaCorta, claseGasto, conciliarCuenta, estadoCaja,
-  ivaIncluido, utilidadPeriodo, type GastoSimple } from "../src/lib/caja-simple";
+  ivaIncluido, listaPorCuadrar, rentabilidad, utilidadPeriodo, type GastoSimple } from "../src/lib/caja-simple";
 
 const HOY = "2026-12-17";
 const hoyA = (h: string) => `2026-12-17T${h}:00-03:00`;
@@ -182,5 +182,35 @@ describe("por qué no se gana más: por sede y con el IVA corregido", () => {
   });
   it("una sede sin ventas no divide por cero", () => {
     expect(porSede({ ...n, filas: [{ ...n.filas[1], vendido: 0 }] }, 0)[0]).toMatchObject({ utilidad: 40000, ticket: null });
+  });
+});
+
+describe("rentabilidad y lista para cuadrar", () => {
+  it("rentabilidad con un decimal y nivel", () => {
+    expect(rentabilidad(235378, 4536820)).toMatchObject({ pct: 5.2, nivel: "baja" });
+    expect(rentabilidad(-10000, 100000)).toMatchObject({ pct: -10, nivel: "perdida" });
+    expect(rentabilidad(150000, 1000000)?.nivel).toBe("justa");
+    expect(rentabilidad(250000, 1000000)?.nivel).toBe("buena");
+    expect(rentabilidad(5000, 0)).toBe(null);
+    expect(rentabilidad(52000, 1000000)?.frase).toBe("De cada $100 que vendiste te quedaron $5,2 limpios.");
+  });
+  it("cada fila lleva al lugar donde se corrige, descuadres primero", () => {
+    const l = listaPorCuadrar([
+      { tipo: "dia_sin_gastos", gravedad: "media", texto: "x", operativoId: "op1" },
+      { tipo: "descuadre", gravedad: "alta", texto: "e", monto: -429706, cuenta: "efectivo" },
+      { tipo: "descuadre", gravedad: "alta", texto: "m", monto: 178174, cuenta: "mp" },
+      { tipo: "duplicado", gravedad: "media", texto: "d", monto: 5000, operativoId: "op2" },
+      { tipo: "descuadres_opuestos", gravedad: "media", texto: "o" },
+      { tipo: "fides_sin_confirmar", gravedad: "media", texto: "f" },
+    ], { fidesSinConfirmar: [{ id: "op3", nombre: "Trapiche" }], nombres: { op1: "Huaquén", op2: "Los Molles" } });
+    expect(l.map(x => x.href)).toEqual([
+      "/caja?ver=cuadrar#efectivo", "/caja?ver=cuadrar#mercadopago",
+      "/caja?ver=gastos&detalle=historial&op=op2", "/operativos/op1/cierre#costos", "/operativos/op3/cierre#costos"]);
+    expect(l[0].titulo).toBe("Lentia espera $429.706 más en efectivo de lo que contaste");
+    expect(l[1].titulo).toBe("Mercado Pago tiene $178.174 más de lo anotado");
+    expect(l[2].titulo).toBe("Posible gasto repetido en Los Molles");
+  });
+  it("sin nada pendiente la lista queda vacía", () => {
+    expect(listaPorCuadrar([])).toEqual([]);
   });
 });
