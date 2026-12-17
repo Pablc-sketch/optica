@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { clp } from "@/lib/clp";
-import { CATEGORIAS, rentabilidad, type CuentaConciliada, type PorCuadrar } from "@/lib/caja-simple";
+import { rentabilidad, type CostoComparado, type CuentaConciliada, type PorCuadrar } from "@/lib/caja-simple";
 import type { cargarCajaSimple } from "@/lib/datos-caja-simple";
+import CajaFormulario from "@/components/caja-formulario";
 
 type Datos = Awaited<ReturnType<typeof cargarCajaSimple>>;
 const hora = (iso: string) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
@@ -10,8 +11,6 @@ const pct = (n: number) => `${n.toLocaleString("es-CL", { minimumFractionDigits:
 const colorNivel = { perdida: "text-red-700", baja: "text-amber-700", justa: "text-sky-800", buena: "text-emerald-700" };
 const fondoNivel = { perdida: "bg-red-500", baja: "bg-amber-500", justa: "bg-sky-500", buena: "bg-emerald-500" };
 const nombreNivel = { perdida: "Pérdida", baja: "Baja", justa: "Justa", buena: "Buena" };
-const colorParte: Record<string, string> = { laboratorio: "bg-sky-400", marcos: "bg-indigo-400", iva: "bg-slate-400",
-  comisiones: "bg-amber-400", gastos: "bg-orange-400", utilidad: "bg-emerald-500" };
 
 function Cuenta({ nombre, c, nota }: { nombre: string; c: CuentaConciliada; nota?: string }) {
   const descuadre = c.real !== null && c.estado !== "cuadra" && c.estado !== "por_verificar" && c.diferencia !== null && c.diferencia !== 0;
@@ -24,6 +23,37 @@ function Cuenta({ nombre, c, nota }: { nombre: string; c: CuentaConciliada; nota
       : <Link href="/caja?ver=cuadrar" className="mt-2 inline-block rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Por verificar: {c.motivo.toLowerCase()} →</Link>}
     <p className="mt-1.5 text-xs text-slate-500">{c.lecturaEn ? `Leído ${hora(c.lecturaEn)}` : ""}{c.lecturaEn && nota ? " · " : ""}{nota ?? ""}</p>
   </div>;
+}
+
+// Efectivo simple: lo que dice Lentia, lo contado, y un botón para anotar el conteo.
+function Efectivo({ c }: { c: CuentaConciliada }) {
+  return <div className="min-w-0 rounded-2xl bg-white/90 p-4 shadow-sm">
+    <p className="text-sm font-semibold text-slate-600">Efectivo contado</p>
+    <p className="mt-1 text-2xl font-bold tabular-nums">{c.real === null ? "Sin contar" : clp(c.real)}</p>
+    <p className="mt-1 text-xs text-slate-500">Lentia dice {clp(c.lentia)}{c.lecturaEn ? ` · contado ${hora(c.lecturaEn)}` : ""}</p>
+    <details className="mt-2">
+      <summary className="inline-block cursor-pointer rounded-full bg-sky-700 px-3 py-1.5 text-sm font-semibold text-white">Contar efectivo</summary>
+      <div className="mt-3"><CajaFormulario texto="Actualizar efectivo">
+        <input type="hidden" name="id" value={crypto.randomUUID()} /><input type="hidden" name="tipo" value="conteo" />
+        <label className="text-sm">¿Cuánto contaste?<input name="monto" type="number" min="0" step="1" required inputMode="numeric"
+          className="mt-1 w-full rounded-xl border px-3 py-2 text-lg tabular-nums" /></label>
+      </CajaFormulario></div>
+    </details>
+  </div>;
+}
+
+// Lo anotado manda; lo de Lentia solo para comparar.
+function CostoReal({ f }: { f: CostoComparado }) {
+  const dif = f.real === null ? null : f.real - f.lentia;
+  return <li className="py-2.5">
+    <Link href={f.href} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 hover:bg-sky-50">
+      <span className="font-medium">{f.titulo}</span>
+      <span className="text-right text-lg font-bold tabular-nums">{f.real === null ? <span className="text-sm font-semibold text-amber-800">Falta anotar →</span> : clp(f.real)}</span>
+      <span className="text-xs text-slate-500">Lentia calcula {clp(f.lentia)}{dif ? ` · el real es ${clp(Math.abs(dif))} ${dif > 0 ? "más" : "menos"}` : ""}</span>
+      <span />
+    </Link>
+    {f.real !== null && f.faltan.length > 0 && <p className="mt-0.5 text-xs text-amber-800">Falta anotar en {f.faltan.join(", ")}.</p>}
+  </li>;
 }
 
 function Fila({ p, n }: { p: PorCuadrar; n: number }) {
@@ -43,7 +73,6 @@ function Fila({ p, n }: { p: PorCuadrar; n: number }) {
 export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
   const { cuentas, venta, chequeo, rentab, porCuadrar } = d;
   const resumen = chequeo ? `/caja?ver=resumen&${chequeo.independiente ? "operativo" : "chequeo"}=${chequeo.id}` : "/caja?ver=resumen";
-  const partes = venta?.partes.filter(p => p.pct > 0) ?? [];
   return <div className="flex flex-col gap-5">
     {/* 1. Lo que hay de verdad */}
     <section aria-labelledby="caja-hoy" className="rounded-3xl bg-gradient-to-br from-sky-100 to-sky-50 p-5">
@@ -58,7 +87,7 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           : "Lo que hay en Mercado Pago y en efectivo. Lo que no calza con Lentia está abajo, en Falta cuadrar."}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Cuenta nombre="Mercado Pago" c={cuentas.mp} nota={cuentas.origenMP === "mercadopago" ? "saldo de Mercado Pago" : cuentas.origenMP === "reporte" ? "reporte de Mercado Pago" : cuentas.origenMP === "anotado" ? "anotado a mano" : undefined} />
-          <Cuenta nombre="Efectivo" c={cuentas.efectivo} nota="conteo" />
+          <Efectivo c={cuentas.efectivo} />
         </div>
       </> : <p role="alert" className="mt-2">No se pudo leer la caja. Recarga para reintentar.</p>}
     </section>
@@ -91,28 +120,22 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           <div className="mt-1 flex justify-between text-[11px] text-slate-500"><span>0%</span><span>10%</span><span>20%</span><span>30%</span></div>
           <p className="mt-2 text-sm text-slate-600">{rentab.texto} Bajo 10% es poco; sobre 20% es bueno.</p>
 
-          <h3 className="mt-5 text-sm font-semibold">A dónde se fue cada $100 vendidos</h3>
-          <div className="mt-2 flex h-4 overflow-hidden rounded-full" aria-hidden>
-            {partes.map(p => <div key={p.clave} className={colorParte[p.clave] ?? "bg-slate-300"} style={{ width: `${p.pct}%` }} />)}
-          </div>
-          <ul className="mt-3 grid gap-1.5 text-sm sm:grid-cols-2">
-            {venta.partes.map(p => <li key={p.clave} className="flex items-center gap-2">
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorParte[p.clave] ?? "bg-slate-300"}`} />
-              <span className="min-w-0 flex-1 truncate">{p.titulo}</span>
-              <b className={`tabular-nums ${p.clave === "utilidad" ? (p.monto < 0 ? "text-red-700" : "text-emerald-700") : ""}`}>${p.pct.toLocaleString("es-CL")}</b>
-            </li>)}
-          </ul>
+          {d.costos?.provisoria && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">Provisoria: falta anotar algún gasto real (abajo).</p>}
         </div>
 
         <Link href={resumen} className="grid grid-cols-3 gap-3">
-          {[["Venta", venta.vendido, `Cobrado ${clp(venta.cobrado)}`], ["Gastos", venta.gastos, "Del operativo"], ["Utilidad", venta.utilidad, "Después de IVA"]].map(([t, v, s]) =>
+          {[["Venta", venta.vendido, `Cobrado ${clp(venta.cobrado)}`], ["Gastos", venta.gastos, "Del día, reales"], ["Utilidad", venta.utilidad, "Después de IVA"]].map(([t, v, s]) =>
             <div key={t as string} className="min-w-0 rounded-2xl bg-white p-3 shadow-sm hover:bg-sky-50">
               <p className="text-sm font-semibold text-slate-600">{t}</p>
               <p className={`mt-1 break-words text-xl font-bold tabular-nums ${t === "Utilidad" && (v as number) < 0 ? "text-red-700" : ""}`}>{clp(v as number)}</p>
               <p className="text-xs text-slate-500">{s}</p>
             </div>)}
         </Link>
-        {d.categorias && <p className="-mt-1 text-xs text-slate-600">Gastos: {CATEGORIAS.filter(c => d.categorias![c] !== 0).map(c => `${c} ${clp(d.categorias![c])}`).join(" · ")}. <Link className="underline" href={resumen}>Ver o editar →</Link></p>}
+        {d.costos && <div className="rounded-3xl bg-white p-5 shadow-sm">
+          <h3 className="font-semibold">Gasto real</h3>
+          <p className="text-xs text-slate-500">Cuenta lo que ustedes anotaron. Lo que calcula Lentia sale al lado solo para comparar.</p>
+          <ul className="mt-1 flex flex-col divide-y text-sm">{d.costos.filas.map(f => <CostoReal key={f.clave} f={f} />)}</ul>
+        </div>}
 
         {d.sedesResultado.length > 1 && <div className="rounded-3xl bg-white p-5 shadow-sm">
           <h3 className="font-semibold">Rentabilidad por sede</h3>

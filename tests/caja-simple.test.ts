@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agruparSalidas, alertasCaja, candidatosDiferencia, categoriaCorta, claseGasto, conciliarCuenta, estadoCaja,
-  ivaIncluido, listaPorCuadrar, rentabilidad, utilidadPeriodo, type GastoSimple } from "../src/lib/caja-simple";
+  ivaIncluido, listaPorCuadrar, rentabilidad, costosReales, utilidadPeriodo, type GastoSimple } from "../src/lib/caja-simple";
 
 const HOY = "2026-12-17";
 const hoyA = (h: string) => `2026-12-17T${h}:00-03:00`;
@@ -212,5 +212,40 @@ describe("rentabilidad y lista para cuadrar", () => {
   });
   it("sin nada pendiente la lista queda vacía", () => {
     expect(listaPorCuadrar([])).toEqual([]);
+  });
+});
+
+describe("costosReales: manda lo anotado", () => {
+  const sedes = [
+    { id: "a", nombre: "Sede A", costo_fides_real: null, gastosLentia: 112000 },
+    { id: "b", nombre: "Sede B", costo_fides_real: null, gastosLentia: 52000 },
+  ];
+  const gastos = [
+    { operativo_id: "a", descripcion: "Fides · Sede A", categoria: "otro", monto: 150000 },
+    { operativo_id: "a", descripcion: "Costo operativo · costo_equipos · Sede A", categoria: "otro", monto: 52000 },
+    { operativo_id: "a", descripcion: "Bencina", categoria: "otro", monto: 40000 },
+  ];
+  const r = costosReales({ sedes, labLentia: { a: 200000, b: 80000 }, gastos, vendido: 1190000, ivaDeclarado: null, utilidad: 300000, resumen: "/caja?ver=resumen" });
+  it("el laboratorio real es lo pagado a Fides, y Lentia queda para comparar", () => {
+    const lab = r.filas.find(f => f.clave === "laboratorio")!;
+    expect(lab.lentia).toBe(280000); expect(lab.real).toBe(150000); expect(lab.faltan).toEqual(["Sede B"]);
+  });
+  it("gastos del día reales salen de lo anotado", () => {
+    const g = r.filas.find(f => f.clave === "gastos")!;
+    expect(g.real).toBe(92000); expect(g.lentia).toBe(164000);
+  });
+  it("la utilidad usa lo real donde lo hay (+50.000 lab, +20.000 gastos en A)", () => {
+    expect(r.utilidad).toBe(370000); expect(r.ajustePorSede.a).toBe(70000); expect(r.ajustePorSede.b).toBe(undefined);
+    expect(r.provisoria).toBe(true);
+  });
+  it("IVA: Lentia 19/119 de lo vendido; real solo con F29", () => {
+    const iva = r.filas.find(f => f.clave === "iva")!;
+    expect(iva.lentia).toBe(190000); expect(iva.real).toBe(null);
+    const conF29 = costosReales({ sedes: [], labLentia: {}, gastos: [], vendido: 1190000, ivaDeclarado: 120000, utilidad: 0, resumen: "" });
+    expect(conF29.filas.find(f => f.clave === "iva")!.real).toBe(120000);
+  });
+  it("costo_fides_real anotado manda sobre los pagos", () => {
+    const x = costosReales({ sedes: [{ ...sedes[0], costo_fides_real: 120000 }], labLentia: { a: 200000 }, gastos, vendido: 0, ivaDeclarado: null, utilidad: 0, resumen: "" });
+    expect(x.filas[0].real).toBe(120000);
   });
 });

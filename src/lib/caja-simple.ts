@@ -398,3 +398,41 @@ export function listaPorCuadrar(alertas: Alerta[], extra: { fidesSinConfirmar?: 
       detalle: "El costo de laboratorio sale de las OT. Anota lo que cobró Fides para que la utilidad sea real." });
   return r.sort((a, b) => a.gravedad === b.gravedad ? Math.abs(b.monto ?? 0) - Math.abs(a.monto ?? 0) : a.gravedad === "alta" ? -1 : 1);
 }
+
+// Lo que Lentia calcula, al lado de lo que ustedes anotaron. Manda lo
+// anotado: el cálculo de Lentia solo se muestra para comparar. Donde todavía
+// no hay nada anotado, la utilidad queda "provisoria" y la fila lo dice.
+export type CostoComparado = { clave: "laboratorio" | "iva" | "gastos"; titulo: string; lentia: number; real: number | null;
+  faltan: string[]; href: string; ayuda: string; diferencia: number };
+export function costosReales(e: {
+  sedes: { id: string; nombre: string; costo_fides_real?: number | null; gastosLentia: number }[];
+  labLentia: Record<string, number>;
+  gastos: { operativo_id?: string | null; descripcion: string; categoria: string; monto: number }[];
+  vendido: number; ivaDeclarado: number | null; utilidad: number; resumen: string;
+}) {
+  const porSede = (id: string, clase: ClaseSalida) => {
+    const xs = e.gastos.filter(g => g.operativo_id === id && claseGasto(g) === clase);
+    return xs.length ? xs.reduce((s, g) => s + g.monto, 0) : null;
+  };
+  const ajuste: Record<string, number> = {};
+  const fila = (clave: "laboratorio" | "gastos", titulo: string, href: string, ayuda: string,
+    lentiaDe: (s: (typeof e.sedes)[number]) => number, realDe: (s: (typeof e.sedes)[number]) => number | null): CostoComparado => {
+    let lentia = 0, real = 0, diferencia = 0, hayReal = false; const faltan: string[] = [];
+    for (const s of e.sedes) {
+      const l = lentiaDe(s), r = realDe(s); lentia += l;
+      if (r === null) { faltan.push(s.nombre); continue; }
+      hayReal = true; real += r; diferencia += l - r; ajuste[s.id] = (ajuste[s.id] ?? 0) + l - r;
+    }
+    return { clave, titulo, lentia, real: hayReal ? real : null, faltan, href, ayuda, diferencia };
+  };
+  const filas: CostoComparado[] = [
+    fila("laboratorio", "Laboratorio (Fides)", `${e.resumen}#laboratorio`, "Lentia lo saca de las OT. Real: lo que le pagaron a Fides.",
+      s => e.labLentia[s.id] ?? 0, s => s.costo_fides_real ?? porSede(s.id, "pago_laboratorio")),
+    fila("gastos", "Gastos del día", `${e.resumen}#gastos`, "Equipos, comida, bencina, ayudante. Real: lo anotado como gasto.",
+      s => s.gastosLentia, s => porSede(s.id, "gasto")),
+    { clave: "iva", titulo: "IVA", lentia: ivaIncluido(e.vendido), real: e.ivaDeclarado, faltan: e.ivaDeclarado === null ? ["F29 del mes"] : [],
+      href: "/impuestos", ayuda: "Lentia usa 19% de todo lo vendido. Real: el F29 que declaras.", diferencia: 0 },
+  ];
+  const diferencia = Object.values(ajuste).reduce((s, x) => s + x, 0);
+  return { filas, ajustePorSede: ajuste, utilidad: e.utilidad + diferencia, provisoria: filas.some(f => f.faltan.length > 0) };
+}

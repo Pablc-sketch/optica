@@ -5,9 +5,10 @@ import { leerEstadoCuenta } from "./cuenta-mercadopago";
 import { buscarAmbitoReparto, cargarCajaChequeo, chequeoIndependiente, COLUMNAS_CHEQUEO } from "./datos-caja-chequeo";
 import { leerTodas } from "./leer-todas";
 import { restarDias } from "./fechas";
+import { gastosDeOperativo, type GastosOperativo } from "./gastos-operativo";
 import type { Chequeo, SedeChequeo } from "./chequeos";
 import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
-  listaPorCuadrar, rentabilidad, type GastoSimple, type Lectura } from "./caja-simple";
+  listaPorCuadrar, rentabilidad, costosReales, type GastoSimple, type Lectura } from "./caja-simple";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
 const uno = <T,>(v: T | T[] | null | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
@@ -103,23 +104,46 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
   const compartidos = Number((datos?.n as { gastosCompartidos?: number } | undefined)?.gastosCompartidos ?? 0);
   const delChequeo = gastos.filter(g => (g.operativo_id && ids.includes(g.operativo_id)) || (chequeo && g.chequeo_id === chequeo.id));
   const categorias = venta ? gastosPorCategoria(sedes as unknown as Record<string, unknown>[], delChequeo, venta.gastos) : null;
-  const fidesSinConfirmar = sedes.filter(s => s.costo_fides_real == null).map(s => s.nombre);
+  const conPagoFides = new Set(gastos.filter(g => g.operativo_id && claseGasto(g) === "pago_laboratorio").map(g => g.operativo_id!));
+  const sinFidesReal = sedes.filter(s => s.costo_fides_real == null && !conPagoFides.has(s.id));
+  const fidesSinConfirmar = sinFidesReal.map(s => s.nombre);
 
   const alertas = alertasCaja({ gastos, operativos: sedes.map(s => ({ ...s, chequeo_id: chequeo && !chequeo.independiente ? chequeo.id : null })),
     marcosDeStockPorOperativo: marcosDeStock,
     libro: cuentas ? { efectivo: cuentas.libro.hayEfectivo, digital: cuentas.libro.hayDigital } : undefined,
     cuentas: cuentas ? { mp: cuentas.mp, efectivo: cuentas.efectivo } : undefined });
   if (fidesSinConfirmar.length) alertas.push({ tipo: "fides_sin_confirmar", gravedad: "media",
-    texto: `El costo de laboratorio de ${fidesSinConfirmar.length === 1 ? fidesSinConfirmar[0] : `${fidesSinConfirmar.length} sedes`} sale de las OT, no de lo que cobró Fides. Fides suele cobrar menos: confírmalo para que la utilidad sea real.` });
+    texto: `Falta anotar lo que cobró Fides en ${fidesSinConfirmar.length === 1 ? fidesSinConfirmar[0] : `${fidesSinConfirmar.length} sedes`}. Mientras, la utilidad usa lo que calcula Lentia desde las OT.` });
   if (iva && !iva.declarado && iva.credito > 0) alertas.push({ tipo: "iva_estimado", gravedad: "media",
     texto: `El IVA no está declarado. Lentia lo calcula en $${iva.lentia.toLocaleString("es-CL")} sin descontar las facturas de Fides y marcos; aquí uso $${iva.conCredito.toLocaleString("es-CL")}, que sí las descuenta. Anota el F29 del mes para usar el real.` });
 
   const soloCaja = gastos.filter(g => g.fecha >= (chequeo?.desde ?? desde)).reduce((r, g) => {
     const c = claseGasto(g); if (c !== "gasto") r[c] = (r[c] ?? 0) + g.monto; return r; }, {} as Record<string, number>);
-  const porCuadrar = listaPorCuadrar(alertas, { fidesSinConfirmar: sedes.filter(s => s.costo_fides_real == null).map(s => ({ id: s.id, nombre: s.nombre })),
+  const porCuadrar = listaPorCuadrar(alertas, { fidesSinConfirmar: sinFidesReal.map(s => ({ id: s.id, nombre: s.nombre })),
     nombres: Object.fromEntries(sedes.map(s => [s.id, s.nombre])) });
-  const rentab = venta ? rentabilidad(venta.utilidad, venta.vendido) : null;
-  return { chequeo, chequeos, sedes, datos, venta, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja, gastos: delChequeo, sedesResultado, compartidos, porCuadrar, rentab };
+  // Manda lo anotado: laboratorio, gastos del día e IVA reales reemplazan lo
+  // que Lentia calcula; lo de Lentia queda solo para comparar.
+  const labLentia: Record<string, number> = {};
+  for (const f of (datos?.n.filas ?? []) as { sede?: { id: string }; desglose: { totalCristales: number } }[])
+    if (f.sede) labLentia[f.sede.id] = (labLentia[f.sede.id] ?? 0) + f.desglose.totalCristales;
+  const costos = venta && iva ? costosReales({
+    sedes: sedes.map(s => ({ id: s.id, nombre: s.nombre, costo_fides_real: s.costo_fides_real, gastosLentia: gastosDeOperativo(s as unknown as GastosOperativo) })),
+    labLentia, gastos: gastos.filter(g => g.operativo_id && ids.includes(g.operativo_id)), vendido: venta.vendido,
+    ivaDeclarado: iva.declarado ? iva.lentia : null, utilidad: venta.utilidad,
+    resumen: chequeo ? `/caja?ver=resumen&${chequeo.independiente ? "operativo" : "chequeo"}=${chequeo.id}` : "/caja?ver=resumen" }) : null;
+  const ventaReal = venta && costos ? (() => {
+    const dif = (c: string) => costos.filas.find(f => f.clave === c)?.diferencia ?? 0;
+    const laboratorio = venta.laboratorio - dif("laboratorio"), gastosDia = venta.gastos - dif("gastos");
+    const partes = venta.partes.map(p => {
+      const monto = p.clave === "laboratorio" ? laboratorio : p.clave === "gastos" ? gastosDia : p.clave === "utilidad" ? costos.utilidad : p.monto;
+      return { ...p, monto, pct: venta.vendido > 0 ? Math.round(monto * 1000 / venta.vendido) / 10 : 0 };
+    });
+    return { ...venta, laboratorio, gastos: gastosDia, utilidad: costos.utilidad, partes };
+  })() : venta;
+  const sedesReal = sedesResultado.map(x => ({ ...x, utilidad: x.utilidad + (costos?.ajustePorSede[x.id] ?? 0) }));
+  const rentab = ventaReal ? rentabilidad(ventaReal.utilidad, ventaReal.vendido) : null;
+  return { chequeo, chequeos, sedes, datos, venta: ventaReal, ventaLentia: venta, costos, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja,
+    gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab };
 }
 
 // Vista mensual: los chequeos que empezaron en el mes (con la misma cuenta
