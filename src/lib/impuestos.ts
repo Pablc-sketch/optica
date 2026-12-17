@@ -14,6 +14,14 @@ export function ivaIncluido(ventasBrutas: number) {
   return Math.round(ventasBrutas * 19 / 119);
 }
 
+// Regla de Pablo (17-12-2026): Lentia calcula el IVA solo sobre lo cobrado
+// con tarjeta (débito y crédito). El efectivo y las transferencias no
+// llevan IVA en la estimación. El F29 declarado sigue mandando.
+export const MEDIOS_CON_IVA: ReadonlySet<string> = new Set(["debito", "credito"]);
+export function cobradoConTarjeta(pagos: readonly { monto: number; medio_pago: string | null }[] | null | undefined) {
+  return (pagos ?? []).reduce((suma, p) => suma + (p.medio_pago && MEDIOS_CON_IVA.has(p.medio_pago) ? Number(p.monto) || 0 : 0), 0);
+}
+
 export function ivaDelChequeo(ventasChequeo: number, mes: { iva: number; registradas: number; afectas: number } | null) {
   if (!mes) return ivaIncluido(ventasChequeo);
   const base = Math.max(mes.registradas, mes.afectas, ventasChequeo);

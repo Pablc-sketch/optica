@@ -3,7 +3,7 @@ import type { createClient } from "./supabase/server";
 import { coberturaEquipos, esGastoEquipos, gastoDeResultado, resumirCajaChequeo } from "./caja-chequeo";
 import { resumirChequeo, type AtencionChequeo, type Chequeo, type SedeChequeo, type VentaChequeo } from "./chequeos";
 import { inicioDelDia, sumarDias } from "./fechas";
-import { impuestoDeMes, ivaDelChequeo, periodoTributario, type MesImpuesto } from "./impuestos";
+import { cobradoConTarjeta, impuestoDeMes, ivaDelChequeo, periodoTributario, type MesImpuesto } from "./impuestos";
 import { leerTodas } from "./leer-todas";
 import { repartoPorOperativo } from "./reparto-operativos";
 import { disponibleDeGasto } from "./pagos-operativo";
@@ -107,7 +107,8 @@ export async function cargarCajaChequeo(
   const ventasPorPeriodo = new Map<string, number>([[mesActual, 0]]);
   for (const venta of ventas) {
     const periodo = periodoTributario(venta);
-    ventasPorPeriodo.set(periodo, (ventasPorPeriodo.get(periodo) ?? 0) + venta.total);
+    // Base del IVA: solo lo cobrado con tarjeta (débito y crédito).
+    ventasPorPeriodo.set(periodo, (ventasPorPeriodo.get(periodo) ?? 0) + cobradoConTarjeta(venta.pagos_abonos));
   }
   const [asignaciones, devoluciones, gastosExternos, periodos] = await Promise.all([
     Promise.all(lotesGasto.map(lote => leerTodas((a, b) => supabase.from("gastos_asignaciones")
@@ -167,15 +168,17 @@ async function cargarSiiPeriodo(
   const siguiente = new Date(Date.UTC(anio, mes, 1)).toISOString().slice(0, 10);
   const [declaracion, conDocumento, sinDocumento, pagos] = await Promise.all([
     supabase.from("impuestos_mensuales").select("*").eq("tenant_id", tenantId).eq("periodo", periodo).maybeSingle(),
-    leerTodas((a, b) => supabase.from("ventas").select("id,total").eq("tenant_id", tenantId).eq("anulada", false)
+    leerTodas((a, b) => supabase.from("ventas").select("id,total,pagos_abonos(monto,medio_pago)").eq("tenant_id", tenantId).eq("anulada", false)
       .gte("boleta_fecha", periodo).lt("boleta_fecha", siguiente).order("id").range(a,b)),
-    leerTodas((a, b) => supabase.from("ventas").select("id,total").eq("tenant_id", tenantId).eq("anulada", false)
+    leerTodas((a, b) => supabase.from("ventas").select("id,total,pagos_abonos(monto,medio_pago)").eq("tenant_id", tenantId).eq("anulada", false)
       .is("boleta_fecha", null).gte("fecha", inicioDelDia(periodo)).lt("fecha", inicioDelDia(siguiente)).order("id").range(a,b)),
     leerTodas((a, b) => supabase.from("impuestos_pagos").select("id,gasto_id,gastos_globales:gasto_id(monto)")
       .eq("tenant_id", tenantId).eq("periodo", periodo).is("anulado_en", null).order("id").range(a,b)),
   ]);
   if (declaracion.error || conDocumento.error || sinDocumento.error || pagos.error) return null;
-  const registradas = [...conDocumento.data, ...sinDocumento.data].reduce((suma, v) => suma + v.total, 0);
+  // Ventas afectas del mes: solo lo cobrado con tarjeta (regla de Pablo).
+  const registradas = [...conDocumento.data, ...sinDocumento.data].reduce((suma, v) =>
+    suma + cobradoConTarjeta((v as { pagos_abonos?: { monto: number; medio_pago: string | null }[] }).pagos_abonos), 0);
   const pagado = pagos.data.reduce((suma, p) => {
     const gasto = p.gastos_globales as unknown as { monto: number } | null;
     return suma + (gasto?.monto ?? 0);

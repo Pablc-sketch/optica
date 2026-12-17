@@ -1,4 +1,5 @@
 import "server-only";
+import { cobradoConTarjeta } from "./impuestos";
 import type { createClient } from "./supabase/server";
 import { resumirCaja } from "./caja";
 import { leerEstadoCuenta } from "./cuenta-mercadopago";
@@ -115,7 +116,7 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
   if (fidesSinConfirmar.length) alertas.push({ tipo: "fides_sin_confirmar", gravedad: "media",
     texto: `Falta anotar lo que cobró Fides en ${fidesSinConfirmar.length === 1 ? fidesSinConfirmar[0] : `${fidesSinConfirmar.length} sedes`}. Mientras, la utilidad usa lo que calcula Lentia desde las OT.` });
   if (iva && !iva.declarado && iva.credito > 0) alertas.push({ tipo: "iva_estimado", gravedad: "media",
-    texto: `El IVA no está declarado. Lentia lo calcula en $${iva.lentia.toLocaleString("es-CL")} sin descontar las facturas de Fides y marcos; aquí uso $${iva.conCredito.toLocaleString("es-CL")}, que sí las descuenta. Anota el F29 del mes para usar el real.` });
+    texto: `El IVA no está declarado. Lentia lo calcula en $${iva.lentia.toLocaleString("es-CL")} sobre lo cobrado con tarjeta, sin descontar las facturas de Fides y marcos; aquí uso $${iva.conCredito.toLocaleString("es-CL")}, que sí las descuenta. Anota el F29 del mes para usar el real.` });
 
   const soloCaja = gastos.filter(g => g.fecha >= (chequeo?.desde ?? desde)).reduce((r, g) => {
     const c = claseGasto(g); if (c !== "gasto") r[c] = (r[c] ?? 0) + g.monto; return r; }, {} as Record<string, number>);
@@ -130,6 +131,7 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
     sedes: sedes.map(s => ({ id: s.id, nombre: s.nombre, costo_fides_real: s.costo_fides_real, gastosLentia: gastosDeOperativo(s as unknown as GastosOperativo) })),
     labLentia, gastos: gastos.filter(g => g.operativo_id && ids.includes(g.operativo_id)), vendido: venta.vendido,
     ivaDeclarado: iva.declarado ? iva.lentia : null, utilidad: venta.utilidad,
+    conTarjeta: (datos?.ventas ?? []).reduce((suma, v) => suma + cobradoConTarjeta((v as { pagos_abonos?: { monto: number; medio_pago: string | null }[] }).pagos_abonos), 0),
     resumen: chequeo ? `/caja?ver=resumen&${chequeo.independiente ? "operativo" : "chequeo"}=${chequeo.id}` : "/caja?ver=resumen" }) : null;
   const ventaReal = venta && costos ? (() => {
     const dif = (c: string) => costos.filas.find(f => f.clave === c)?.diferencia ?? 0;

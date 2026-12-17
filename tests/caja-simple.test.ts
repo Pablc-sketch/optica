@@ -263,3 +263,20 @@ describe("laboratorio repetido", () => {
     expect(a.some(x => x.tipo === "laboratorio_repetido")).toBe(true);
   });
 });
+
+import { cobradoConTarjeta } from "../src/lib/impuestos";
+describe("IVA solo sobre cobros con tarjeta", () => {
+  it("suma solo débito y crédito", () => {
+    expect(cobradoConTarjeta([{ monto: 119000, medio_pago: "debito" }, { monto: 59500, medio_pago: "credito" },
+      { monto: 50000, medio_pago: "efectivo" }, { monto: 80000, medio_pago: "transferencia" }, { monto: 10, medio_pago: null }])).toBe(178500);
+    expect(cobradoConTarjeta(null)).toBe(0);
+  });
+  it("la estimación de Lentia usa lo cobrado con tarjeta", () => {
+    const r = costosReales({ sedes: [], labLentia: {}, gastos: [], vendido: 1190000, conTarjeta: 119000, ivaDeclarado: null, utilidad: 0, resumen: "" });
+    expect(r.filas.find(f => f.clave === "iva")?.lentia).toBe(19000);
+  });
+  it("Chequeo 1: 1.742.945 con tarjeta da 278.285", () => {
+    const r = costosReales({ sedes: [], labLentia: {}, gastos: [], vendido: 4536820, conTarjeta: 1742945, ivaDeclarado: null, utilidad: 0, resumen: "" });
+    expect(r.filas.find(f => f.clave === "iva")?.lentia).toBe(278285);
+  });
+});

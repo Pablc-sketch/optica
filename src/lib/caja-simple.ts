@@ -330,7 +330,7 @@ export function gastosPorCategoria(
   return r;
 }
 
-// Lentia estima el IVA como 19/119 de todo lo vendido cuando el mes no
+// Lentia estima el IVA como 19/119 de lo cobrado con tarjeta cuando el mes no
 // está declarado: no descuenta el crédito de las facturas de Fides y de los
 // marcos. Esto da el rango para no confiar a ciegas en un solo número.
 export function rangoIva(ivaLentia: number, comprasConFactura: number, declarado: boolean) {
@@ -411,6 +411,8 @@ export function costosReales(e: {
   labLentia: Record<string, number>;
   gastos: { operativo_id?: string | null; descripcion: string; categoria: string; monto: number }[];
   vendido: number; ivaDeclarado: number | null; utilidad: number; resumen: string;
+  // Lo cobrado con tarjeta (débito y crédito): la única base del IVA (regla de Pablo).
+  conTarjeta?: number;
 }) {
   const porSede = (id: string, clase: ClaseSalida) => {
     const xs = e.gastos.filter(g => g.operativo_id === id && claseGasto(g) === clase);
@@ -432,8 +434,8 @@ export function costosReales(e: {
       s => e.labLentia[s.id] ?? 0, s => s.costo_fides_real ?? porSede(s.id, "pago_laboratorio")),
     fila("gastos", "Gastos del día", `${e.resumen}#gastos`, "Equipos, comida, bencina, ayudante. Real: lo anotado como gasto.",
       s => s.gastosLentia, s => porSede(s.id, "gasto")),
-    { clave: "iva", titulo: "IVA", lentia: ivaIncluido(e.vendido), real: e.ivaDeclarado, faltan: e.ivaDeclarado === null ? ["F29 del mes"] : [],
-      href: "/impuestos", ayuda: "Lentia usa 19% de todo lo vendido. Real: el F29 que declaras.", diferencia: 0 },
+    { clave: "iva", titulo: "IVA", lentia: ivaIncluido(e.conTarjeta ?? e.vendido), real: e.ivaDeclarado, faltan: e.ivaDeclarado === null ? ["F29 del mes"] : [],
+      href: "/impuestos", ayuda: "Lentia usa 19/119 de lo cobrado con tarjeta (débito y crédito). Real: el F29 que declaras.", diferencia: 0 },
   ];
   const diferencia = Object.values(ajuste).reduce((s, x) => s + x, 0);
   return { filas, ajustePorSede: ajuste, utilidad: e.utilidad + diferencia, provisoria: filas.some(f => f.faltan.length > 0) };
