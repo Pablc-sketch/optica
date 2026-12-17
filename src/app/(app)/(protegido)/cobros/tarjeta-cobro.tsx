@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { cobrarSaldo, entregarVenta } from "@/lib/actions/ventas";
 import { clp } from "@/lib/clp";
 import { formatearMonto, montoANumero } from "@/lib/formato";
-import CobrarPoint from '@/components/cobrar-point';
 import ElegirCobroMercadoPago from "@/components/elegir-cobro-mercadopago";
 import CampoVoucher from "@/components/campo-voucher";
 import { requiereVoucher, validarVoucher } from "@/lib/voucher";
@@ -121,7 +120,6 @@ export default function TarjetaCobro({ fila, mercadoPago = false }: { fila: Fila
           </li>)}
         </ul>
       ) : null}
-      {fila.saldo>0 && <CobrarPoint ventaId={fila.ventaId} saldo={fila.saldo}/>}
       <div className="mt-3 flex flex-wrap gap-2">
         {fila.saldo > 0 && !abierto && (
           <button
