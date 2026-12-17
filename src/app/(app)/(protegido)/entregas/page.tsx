@@ -5,11 +5,12 @@ import { clp } from "@/lib/clp";
 import { ESTADOS_ENTREGA, ordenarPedidosPorSede, paresOT, sedesDeOrden, type EstadoOTEntrega } from "@/lib/entregas";
 import { diaEnChile, fechaConDia, fechaLegible } from "@/lib/fechas";
 import { leerTodas } from "@/lib/leer-todas";
+import { datosEmpaqueDeOT, etiquetaEmpaque, resumenAccesorios } from "@/lib/empaque";
 import TarjetaCobro, { type FilaCobro } from "../cobros/tarjeta-cobro";
 
 type Relacion<T> = T | T[] | null;
 type Paciente = { nombre: string; telefono: string | null };
-type Orden = EstadoOTEntrega & {
+type Orden = EstadoOTEntrega & Parameters<typeof datosEmpaqueDeOT>[0] & {
   id: string;
   folio: number;
   fecha_ingreso: string;
@@ -73,7 +74,7 @@ export default async function Entregas({ searchParams }: {
   const { chequeo: chequeoId, op: operativoId } = await searchParams;
   const [ots, ops, chequeos] = await Promise.all([
     leerTodas((a, b) => supabase.from("ordenes_trabajo")
-      .select("id,folio,estado,tipo_lente,tipo_lente_2,par_cancelado,fecha_ingreso,operativo_id,recetas:receta_id(operativo_id),pacientes:paciente_id(nombre,telefono),venta_items(venta_id)")
+      .select("id,folio,estado,tipo_lente,tipo_lente_2,par_cancelado,fecha_ingreso,micas_cantidad,micas_tipo,estuche,micas_cantidad_2,micas_tipo_2,estuche_2,accesorios_deducido,empaque_marco_ok,empaque_micas_ok,empaque_estuche_ok,operativo_id,recetas:receta_id(operativo_id),pacientes:paciente_id(nombre,telefono),venta_items(venta_id)")
       .eq("tenant_id", tenantId).not("estado", "in", "(entregado,cancelado)").order("folio").order("id").range(a, b)),
     leerTodas((a, b) => supabase.from("operativos")
       .select("id,nombre,fecha,chequeo_id,fecha_entrega_estimada,hora_entrega,lugar_entrega,direccion,estado")
@@ -153,7 +154,10 @@ export default async function Entregas({ searchParams }: {
       total: venta.total, pagado, saldo: Math.max(0, venta.total - pagado), listos,
       enProceso: otsVenta.reduce((total, ot) => total + paresOT(ot), 0) - listos,
       entregados: [...entregadas.values()].reduce((total, ot) => total + paresOT(ot), 0),
-      ordenes: otsVenta.map(ot => ({ id: ot.id, folio: ot.folio, pares: paresOT(ot), estado: ESTADOS_ENTREGA[ot.estado] ?? ot.estado })),
+      ordenes: otsVenta.map(ot => ({ id: ot.id, folio: ot.folio, pares: paresOT(ot), estado: ESTADOS_ENTREGA[ot.estado] ?? ot.estado,
+        // Al empaquetar: marco, micas y estuche. Se muestra cuando el lente
+        // ya está listo o cuando el marco lleva micas o estuche anotados.
+        empaque: ot.estado === "listo" || resumenAccesorios(datosEmpaqueDeOT(ot).pares) ? etiquetaEmpaque(ot) : null })),
     });
     filasPorSede.set(sede, filas);
   }

@@ -21,7 +21,7 @@ export type FilaCobro = {
   listos: number;
   enProceso: number;
   entregados: number;
-  ordenes?: { id: string; folio: number; pares: number; estado: string }[];
+  ordenes?: { id: string; folio: number; pares: number; estado: string; empaque?: string | null }[];
 };
 
 const MEDIOS = [
@@ -114,6 +114,10 @@ export default function TarjetaCobro({ fila, mercadoPago = false }: { fila: Fila
           {fila.ordenes.map(ot => <li key={ot.id}>
             <Link className="font-semibold text-brand-dark underline" href={`/ot/${ot.id}`}>OT #{ot.folio}</Link>
             {" · "}{ot.pares} {ot.pares === 1 ? "par" : "pares"} · {ot.estado}
+            {ot.empaque && <Link href={`/ot/${ot.id}#empaque`}
+              className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${ot.empaque.startsWith("Empaque revisado") ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>
+              📦 {ot.empaque}
+            </Link>}
           </li>)}
         </ul>
       ) : null}
