@@ -144,12 +144,17 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
   })() : venta;
   const sedesReal = sedesResultado.map(x => ({ ...x, utilidad: x.utilidad + (costos?.ajustePorSede[x.id] ?? 0) }));
   const rentab = ventaReal ? rentabilidad(ventaReal.utilidad, ventaReal.vendido) : null;
+  // Reserva para reponer marcos (regla de Pablo, 17-12-2026): el costo de los
+  // marcos vendidos queda apartado y no se reparte hasta que se compran marcos.
+  // Las compras de stock del chequeo ya anotadas la van cubriendo.
+  const reservaMarcos = datos ? { costo: Number(datos.caja.marcos ?? 0), repuesto: Number(datos.caja.coberturaMarcos ?? 0),
+    pendiente: Number(datos.caja.marcosPendientes ?? 0) } : null;
   const sueldos = ventaReal && datos && chequeo ? sueldosHastaHoy({
     comisionIsadora: Number(datos.n.comisionVentas ?? 0), isadoraPct: Number(chequeo.comision_isadora_pct ?? 0),
     utilidad: ventaReal.utilidad, ahorroPct: Number(chequeo.ahorro_pct ?? 0), pamelaPct: Number(chequeo.reparto_pamela_pct ?? 50),
     retiros: (datos.retiros ?? []) as { persona: string; monto: number }[] }) : null;
   return { chequeo, chequeos, sedes, datos, venta: ventaReal, ventaLentia: venta, costos, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja,
-    gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab, sueldos };
+    gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab, sueldos, reservaMarcos };
 }
 
 // Vista mensual: los chequeos que empezaron en el mes (con la misma cuenta

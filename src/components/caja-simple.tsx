@@ -85,6 +85,11 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
         <p className="text-sm text-slate-700">{cuentas.total.estado === "cuadra" ? "Lo que hay en Mercado Pago y en efectivo. Calza con Lentia."
           : cuentas.total.estado === "por_verificar" ? "Según la última lectura; falta una de hoy para confirmar."
           : "Lo que hay en Mercado Pago y en efectivo. Lo que no calza con Lentia está abajo, en Falta cuadrar."}</p>
+        {d.reservaMarcos && d.reservaMarcos.costo > 0 && chequeo && <p className="mt-2 rounded-xl bg-white/80 px-3 py-2 text-sm text-slate-700">
+          {d.reservaMarcos.pendiente > 0
+            ? <>Reservado para reponer marcos de {chequeo.nombre}: <b className="tabular-nums">{clp(d.reservaMarcos.pendiente)}</b>{cuentas.total.real !== null ? <> · libre para repartir <b className="tabular-nums">{clp(cuentas.total.real - d.reservaMarcos.pendiente)}</b></> : null}. No se reparte hasta que compres marcos.</>
+            : <>Marcos de {chequeo.nombre} ya repuestos: costaron {clp(d.reservaMarcos.costo)} y las compras de marcos anotadas en el chequeo lo cubren. No queda plata por apartar.</>}
+        </p>}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Cuenta nombre="Mercado Pago" c={cuentas.mp} nota={cuentas.origenMP === "mercadopago" ? "saldo de Mercado Pago" : cuentas.origenMP === "reporte" ? "reporte de Mercado Pago" : cuentas.origenMP === "anotado" ? "anotado a mano" : undefined} />
           <Efectivo c={cuentas.efectivo} />
