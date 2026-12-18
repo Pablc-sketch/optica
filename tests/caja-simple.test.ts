@@ -359,3 +359,34 @@ describe("sueldos de noviembre y diciembre juntos", () => {
     expect(r.find(x => x.persona === "pablo")!.destino!.id).toBe("a");
   });
 });
+
+describe("sueldos del período: IVA real y gastos sin sede antes de repartir", () => {
+  const fila = (persona: "isadora" | "madre" | "pablo" | "ahorro", total: number, retirado: number) =>
+    ({ persona, nombre: persona, regla: "r", total, retirado, falta: total - retirado });
+  const base = (utilidad: number, iva: number) => ({ utilidad, iva, ahorroPct: 20, pamelaPct: 50, porCobrar: 0, fidesPorPagar: 0 });
+  const nov = { id: "a", nombre: "Chequeo 1", desde: "2026-11-23", independiente: false, base: base(1000000, 92236),
+    sueldos: [fila("isadora", 300000, 0), fila("madre", 400000, 450000), fila("pablo", 400000, 100000), fila("ahorro", 200000, 0)] };
+  const dic = { id: "b", nombre: "Nueva Vida", desde: "2026-12-12", independiente: true, base: base(50000, 0),
+    sueldos: [fila("isadora", 0, 0), fila("madre", 20000, 0), fila("pablo", 20000, 0), fila("ahorro", 10000, 0)] };
+  it("sin descuentos reparte la suma de las utilidades", () => {
+    const r = sumarSueldos([nov, dic]);
+    expect(r.find(x => x.persona === "ahorro")!.total).toBe(210000);
+    expect(r.find(x => x.persona === "madre")!.total).toBe(420000);
+    expect(r.find(x => x.persona === "pablo")!.total).toBe(420000);
+    expect(r.find(x => x.persona === "isadora")!.total).toBe(300000);
+  });
+  it("el IVA real y el contador bajan ahorro y las dos partes, no a Isadora", () => {
+    const r = sumarSueldos([nov, dic], [{ clave: "iva", titulo: "IVA", monto: 146000 - 92236 }, { clave: "g", titulo: "Contador", monto: 120000 }]);
+    const u = 1050000 - 53764 - 120000;
+    expect(r.find(x => x.persona === "ahorro")!.total).toBe(Math.round(u * 0.2));
+    const resto = u - Math.round(u * 0.2);
+    expect(r.find(x => x.persona === "madre")!.total + r.find(x => x.persona === "pablo")!.total).toBe(resto);
+    expect(r.find(x => x.persona === "isadora")!.total).toBe(300000);
+    expect(r.find(x => x.persona === "madre")!.falta).toBe(r.find(x => x.persona === "madre")!.total - 450000);
+  });
+  it("si un chequeo no trae su base, se queda con la suma de antes", () => {
+    const { base: _b, ...sinBase } = dic;
+    const r = sumarSueldos([nov, sinBase]);
+    expect(r.find(x => x.persona === "madre")!.total).toBe(420000);
+  });
+});

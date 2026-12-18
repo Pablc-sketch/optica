@@ -6,10 +6,11 @@ import { leerEstadoCuenta } from "./cuenta-mercadopago";
 import { buscarAmbitoReparto, cargarCajaChequeo, chequeoIndependiente, COLUMNAS_CHEQUEO } from "./datos-caja-chequeo";
 import { leerTodas } from "./leer-todas";
 import { restarDias } from "./fechas";
+import { mesesDesde } from "./impuestos";
 import { gastosDeOperativo, type GastosOperativo } from "./gastos-operativo";
 import type { Chequeo, SedeChequeo } from "./chequeos";
 import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
-  listaPorCuadrar, rentabilidad, costosReales, sueldosHastaHoy, sumarSueldos, type GrupoSueldos, diaChile, libroAlCorte, type GastoSimple, type Lectura,
+  listaPorCuadrar, rentabilidad, costosReales, sueldosHastaHoy, sumarSueldos, paraRepartir, type GrupoSueldos, type BaseSueldos, type DescuentoPeriodo, diaChile, libroAlCorte, type GastoSimple, type Lectura,
   type MovimientoCaja } from "./caja-simple";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
@@ -189,22 +190,91 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
     comisionIsadora: Number(datos.n.comisionVentas ?? 0), isadoraPct: Number(chequeo.comision_isadora_pct ?? 0),
     utilidad: ventaReal.utilidad, ahorroPct: Number(chequeo.ahorro_pct ?? 0), pamelaPct: Number(chequeo.reparto_pamela_pct ?? 50),
     retiros: (datos.retiros ?? []) as { persona: string; monto: number }[] }) : null;
+  // Lo que cada chequeo aporta a los sueldos del período: su utilidad
+  // (ya sin Isadora y con el IVA que estima Lentia), lo que falta cobrar y
+  // el Fides que Lentia saca de las OT y nadie ha pagado todavía.
+  const baseSueldos: BaseSueldos | null = ventaReal && chequeo ? { utilidad: ventaReal.utilidad, iva: ventaReal.iva,
+    ahorroPct: Number(chequeo.ahorro_pct ?? 20), pamelaPct: Number(chequeo.reparto_pamela_pct ?? 50), porCobrar: ventaReal.porCobrar,
+    fidesPorPagar: sinFidesReal.reduce((t, s) => t + (labLentia[s.id] ?? 0), 0) } : null;
   // Sueldos por pagar desde el mes pasado: cada chequeo con su cuenta, sumados.
-  let sueldosPeriodo: { total: ReturnType<typeof sumarSueldos>; grupos: GrupoSueldos[] } | null = null;
-  if (!soloSueldos) {
-    const [a, m] = hoy.split("-").map(Number);
-    const inicio = new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 10);
-    const grupos: GrupoSueldos[] = [];
-    for (const c of chequeos.filter(c => c.desde >= inicio && c.desde <= hoy)) {
-      const s = c.id === chequeo?.id ? sueldos
-        : (await cargarCajaSimple(supabase, tenantId, hoy, c.id, true).catch(() => null))?.sueldos ?? null;
-      if (s && s.some(x => x.total !== 0 || x.retirado !== 0))
-        grupos.push({ id: c.id, nombre: c.nombre, desde: c.desde, independiente: Boolean(c.independiente), sueldos: s });
-    }
-    if (grupos.length) sueldosPeriodo = { total: sumarSueldos(grupos), grupos: grupos.sort((x, y) => x.desde.localeCompare(y.desde)) };
-  }
+  let sueldosPeriodo: SueldosPeriodo | null = null;
+  if (!soloSueldos) sueldosPeriodo = await cargarSueldosPeriodo(supabase, tenantId, hoy, chequeos, chequeo?.id ?? null, sueldos, baseSueldos);
   return { chequeo, chequeos, sedes, datos, venta: ventaReal, sueldosPeriodo, ventaLentia: venta, costos, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja,
-    gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab, sueldos, reservaMarcos };
+    gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab, sueldos, baseSueldos, reservaMarcos };
+}
+
+export type SueldosPeriodo = { total: ReturnType<typeof sumarSueldos>; grupos: GrupoSueldos[]; descuentos: DescuentoPeriodo[];
+  avisos: { texto: string; href: string }[]; utilidad: number | null; porCobrar: number; fidesPorPagar: number; ivaPorPagar: number };
+const nombreMes = (periodo: string) => {
+  const [a, m] = periodo.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, 15)).toLocaleString("es-CL", { month: "long", timeZone: "UTC" });
+};
+
+// Sueldos desde el mes pasado (regla de Pablo, 18-12-2026). Antes de repartir
+// se descuenta lo que es del mes y no de una sede: el IVA real del F29 (en
+// vez del que estima Lentia) y los gastos generales sin sede, como el contador.
+async function cargarSueldosPeriodo(supabase: Cliente, tenantId: string, hoy: string, chequeos: Chequeo[], actualId: string | null,
+  sueldosActual: ReturnType<typeof sueldosHastaHoy> | null, baseActual: BaseSueldos | null): Promise<SueldosPeriodo | null> {
+  const [a, m] = hoy.split("-").map(Number);
+  const inicio = new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 10);
+  const grupos: GrupoSueldos[] = [];
+  for (const c of chequeos.filter(c => c.desde >= inicio && c.desde <= hoy)) {
+    const r: { sueldos: ReturnType<typeof sueldosHastaHoy> | null; baseSueldos: BaseSueldos | null } | null = c.id === actualId
+      ? { sueldos: sueldosActual, baseSueldos: baseActual }
+      : await cargarCajaSimple(supabase, tenantId, hoy, c.id, true).catch(() => null);
+    const s = r?.sueldos ?? null;
+    if (s && s.some(x => x.total !== 0 || x.retirado !== 0))
+      grupos.push({ id: c.id, nombre: c.nombre, desde: c.desde, independiente: Boolean(c.independiente), sueldos: s, base: r?.baseSueldos ?? undefined });
+  }
+  if (!grupos.length) return null;
+  grupos.sort((x, y) => x.desde.localeCompare(y.desde));
+  const [f29, pagosSii, generales] = await Promise.all([
+    supabase.from("impuestos_mensuales").select("periodo,total_declarado").eq("tenant_id", tenantId).gte("periodo", inicio),
+    supabase.from("impuestos_pagos").select("periodo,gastos_globales:gasto_id(monto)").eq("tenant_id", tenantId).gte("periodo", inicio).is("anulado_en", null),
+    leerTodas((x, y) => supabase.from("gastos_globales").select("id,fecha,descripcion,monto,categoria,caja,operativo_id,chequeo_id")
+      .eq("tenant_id", tenantId).is("operativo_id", null).is("chequeo_id", null).gte("fecha", inicio).lte("fecha", hoy).order("id").range(x, y)),
+  ]);
+  const descuentos: DescuentoPeriodo[] = [];
+  const avisos: { texto: string; href: string }[] = [];
+  let ivaPorPagar = 0;
+  // IVA: Lentia ya restó su estimado en cada chequeo. Si el mes tiene F29
+  // anotado en Impuestos, se cambia el estimado por lo declarado.
+  for (const periodo of mesesDesde(inicio, hoy)) {
+    const delMes = grupos.filter(g => g.desde.slice(0, 7) === periodo.slice(0, 7));
+    const estimado = delMes.reduce((t, g) => t + (g.base?.iva ?? 0), 0);
+    const declarado = f29.error ? null : (f29.data ?? []).find(f => String(f.periodo).slice(0, 7) === periodo.slice(0, 7))?.total_declarado ?? null;
+    const pagado = (pagosSii.data ?? []).filter(p => String(p.periodo).slice(0, 7) === periodo.slice(0, 7)).reduce((t, p) => {
+      const g = Array.isArray(p.gastos_globales) ? p.gastos_globales[0] : p.gastos_globales;
+      return t + Number((g as { monto?: number } | null)?.monto ?? 0); }, 0);
+    if (declarado !== null) {
+      const d = Number(declarado);
+      if (d !== estimado) descuentos.push({ clave: `iva-${periodo}`, monto: d - estimado,
+        titulo: `IVA de ${nombreMes(periodo)}: F29 $${d.toLocaleString("es-CL")} en vez de los $${estimado.toLocaleString("es-CL")} que estimaba Lentia` });
+      ivaPorPagar += Math.max(0, d - pagado);
+    } else if (delMes.length) {
+      if (estimado > 0) avisos.push({ href: "/impuestos",
+        texto: `IVA de ${nombreMes(periodo)} sin anotar: uso lo que estima Lentia, $${estimado.toLocaleString("es-CL")}. Anota el F29 en Impuestos para usar el real.` });
+      ivaPorPagar += Math.max(0, estimado - pagado);
+    }
+  }
+  // Gastos generales sin sede (contador, transferencias sueltas). Lo que ya
+  // se asignó a una sede se cuenta en esa sede.
+  const gen = ((generales.data ?? []) as GastoSimple[]).filter(g => claseGasto(g) === "gasto");
+  const asignado = new Map<string, number>();
+  if (gen.length) {
+    const r = await supabase.from("gastos_asignaciones").select("gasto_id,monto").eq("tenant_id", tenantId)
+      .in("gasto_id", gen.map(g => g.id)).is("anulado_en", null);
+    for (const x of r.data ?? []) asignado.set(x.gasto_id, (asignado.get(x.gasto_id) ?? 0) + Number(x.monto));
+  }
+  const netos = gen.map(g => ({ ...g, monto: Math.max(0, g.monto - (asignado.get(g.id) ?? 0)) })).filter(g => g.monto > 0);
+  if (netos.length) descuentos.push({ clave: "generales", titulo: "Gastos generales sin sede", monto: netos.reduce((t, g) => t + g.monto, 0),
+    detalle: netos.map(g => `${g.descripcion}: $${g.monto.toLocaleString("es-CL")}`) });
+  if (!netos.some(g => /contador/i.test(g.descripcion)))
+    avisos.push({ href: "/gastos", texto: "El contador no está anotado este período. Cuando lo pagues, anótalo en Gastos como gasto general y se descuenta aquí solo." });
+  const total = sumarSueldos(grupos, descuentos);
+  return { total, grupos, descuentos, avisos, utilidad: paraRepartir(grupos, descuentos),
+    porCobrar: grupos.reduce((t, g) => t + (g.base?.porCobrar ?? 0), 0),
+    fidesPorPagar: grupos.reduce((t, g) => t + (g.base?.fidesPorPagar ?? 0), 0), ivaPorPagar };
 }
 
 // Vista mensual: los chequeos que empezaron en el mes (con la misma cuenta

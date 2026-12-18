@@ -485,17 +485,36 @@ export function sueldosHastaHoy(e: { comisionIsadora: number; isadoraPct: number
 // noviembre no se han pagado, así que se suman a los de diciembre). Cada
 // chequeo trae lo suyo y lo ya pagado; aquí se suma por persona. El pago
 // nuevo se anota en el chequeo más viejo al que todavía le falta.
-export type GrupoSueldos = { id: string; nombre: string; desde: string; independiente: boolean; sueldos: SueldoHastaHoy[] };
+// Con la base de cada chequeo y los descuentos del período (IVA real del
+// F29, gastos generales sin sede), Pamela, Pablo y el ahorro salen de una
+// sola utilidad: la suma de los chequeos menos esos descuentos.
+export type BaseSueldos = { utilidad: number; iva: number; ahorroPct: number; pamelaPct: number; porCobrar: number; fidesPorPagar: number };
+export type GrupoSueldos = { id: string; nombre: string; desde: string; independiente: boolean; sueldos: SueldoHastaHoy[]; base?: BaseSueldos };
+export type DescuentoPeriodo = { clave: string; titulo: string; monto: number; detalle?: string[] };
 export type SueldoPeriodo = SueldoHastaHoy & { destino: { id: string; independiente: boolean } | null };
-export function sumarSueldos(grupos: readonly GrupoSueldos[]): SueldoPeriodo[] {
+export function paraRepartir(grupos: readonly GrupoSueldos[], descuentos: readonly DescuentoPeriodo[] = []) {
+  if (!grupos.length || grupos.some(g => !g.base)) return null;
+  return grupos.reduce((t, g) => t + g.base!.utilidad, 0) - descuentos.reduce((t, d) => t + d.monto, 0);
+}
+export function sumarSueldos(grupos: readonly GrupoSueldos[], descuentos: readonly DescuentoPeriodo[] = []): SueldoPeriodo[] {
   const orden = [...grupos].sort((a, b) => a.desde.localeCompare(b.desde) || a.id.localeCompare(b.id));
   const base = orden.find(g => g.sueldos.length)?.sueldos ?? [];
+  const u = paraRepartir(orden, descuentos);
+  const pct = orden.find(g => g.base)?.base;
+  const junto = u !== null && pct ? calcularSueldos(0, u, { comisionVendedoraPct: 0, comisionVendedoraBase: "venta_total",
+    ahorroPct: pct.ahorroPct, parteMadrePct: pct.pamelaPct }) : null;
   return base.map(f => {
     const de = orden.map(g => ({ g, x: g.sueldos.find(y => y.persona === f.persona) })).filter(v => v.x);
-    const total = de.reduce((t, v) => t + v.x!.total, 0), retirado = de.reduce((t, v) => t + v.x!.retirado, 0);
+    const retirado = de.reduce((t, v) => t + v.x!.retirado, 0);
+    let total = de.reduce((t, v) => t + v.x!.total, 0);
+    let regla = [...new Set(de.map(v => v.x!.regla))].join(" ");
+    if (junto && pct && f.persona !== "isadora") {
+      total = f.persona === "ahorro" ? junto.ahorro : f.persona === "madre" ? junto.parteMadre : junto.partePablo;
+      regla = f.persona === "ahorro" ? `${pct.ahorroPct}% de lo que queda después de Isadora, el IVA y los gastos.`
+        : `${f.persona === "madre" ? pct.pamelaPct : 100 - pct.pamelaPct}% de lo que queda después del ahorro. Baja si suben los gastos.`;
+    }
     const conFalta = de.find(v => v.x!.falta > 0) ?? de[de.length - 1];
-    const reglas = [...new Set(de.map(v => v.x!.regla))];
-    return { ...f, regla: reglas.join(" "), total, retirado, falta: total - retirado,
+    return { ...f, regla, total, retirado, falta: total - retirado,
       destino: conFalta ? { id: conFalta.g.id, independiente: conFalta.g.independiente } : null };
   });
 }

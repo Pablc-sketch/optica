@@ -8,7 +8,7 @@ import { fechaConDia, hoyEnChile, inicioDelDia, finDelDia, rangoHorario, sumarDi
 import { leerTodas } from "@/lib/leer-todas";
 import { cargarAgenda } from "@/lib/agenda-servidor";
 import { diaBreve, mostrarFechas, rangosDisponibles, RUTA_AGENDA, urlAgenda } from "@/lib/agenda";
-import { resumirCaja } from "@/lib/caja";
+import { cargarCuentas } from "@/lib/datos-caja-simple";
 import { cargarPendientes } from "@/lib/resumen-pendientes";
 import { fidesPorPagar } from "@/lib/fides-por-pagar";
 import CabeceraPagina from "@/components/cabecera-pagina";
@@ -34,25 +34,12 @@ function AccesosTrabajo() {
   );
 }
 
-async function saldoRegistrado(supabase: Awaited<ReturnType<typeof createClient>>, tenantId: string) {
-  const [caja, tenant] = await Promise.all([
-    supabase.rpc("caja_global").single(),
-    supabase.from("tenants").select("comision_debito_pct,comision_credito_pct").eq("id", tenantId).single(),
-  ]);
-  if (caja.error || !caja.data || tenant.error) return null;
-  const t = caja.data as {
-    entro_efectivo: number; entro_digital: number; entro_debito: number;
-    entro_credito: number; salio_efectivo: number; salio_digital: number;
-  };
-  const saldo = resumirCaja({
-    entroEfectivo: t.entro_efectivo, entroDigital: t.entro_digital,
-    entroDebito: t.entro_debito, entroCredito: t.entro_credito,
-    salioEfectivo: t.salio_efectivo, salioDigital: t.salio_digital,
-  }, {
-    comisionDebitoPct: Number(tenant.data?.comision_debito_pct ?? 0),
-    comisionCreditoPct: Number(tenant.data?.comision_credito_pct ?? 0),
-  });
-  return saldo.hayDigital + saldo.hayEfectivo;
+// Lo mismo que muestra Caja: lo que hay de verdad en Mercado Pago más el
+// último conteo de efectivo. No el saldo anotado en Lentia.
+async function cajaReal(supabase: Awaited<ReturnType<typeof createClient>>, tenantId: string, hoy: string) {
+  const c = await cargarCuentas(supabase, tenantId, hoy).catch(() => null);
+  if (!c) return null;
+  return { monto: c.total.real ?? c.total.lentia, real: c.total.real !== null, porVerificar: c.total.estado === "por_verificar" };
 }
 
 export default async function Dashboard() {
@@ -93,7 +80,7 @@ export default async function Dashboard() {
       .gte("fecha", inicioDelDia(hoy)).lte("fecha", finDelDia(hoy)).order("id").range(a, b)),
     supabase.from("ordenes_trabajo").select("id", { count: "exact", head: true }).eq("estado", "listo"),
     cargarAgenda(supabase, perfil.tenant_id, hoy, hasta),
-    saldoRegistrado(supabase, perfil.tenant_id),
+    cajaReal(supabase, perfil.tenant_id, hoy),
     cargarPendientes(supabase).catch(() => null),
   ]);
   const fides = pendientes && !pendientes.error ? fidesPorPagar(pendientes.detalle.map(o => ({
@@ -148,8 +135,9 @@ export default async function Dashboard() {
       <Link href="/gastos" className="rounded-2xl bg-emerald-800 p-4 font-semibold text-white">Gastos · saldar pendientes y ver utilidad →</Link>
       <Link href="/caja" className="rounded-2xl bg-white p-4 shadow-sm">
         <p className="flex items-center gap-2 text-sm font-semibold text-accent-dark"><Icono nombre="caja" className="size-4" /> Caja</p>
-        <p className={`my-1 text-2xl font-bold tabular-nums ${caja != null && caja < 0 ? "text-red-700" : ""}`}>{caja === null ? "—" : clp(caja)}</p>
-        <p className="text-xs text-tinta-suave">{caja === null ? "No disponible" : "Saldo registrado · ver reparto en Caja"}</p>
+        <p className={`my-1 text-2xl font-bold tabular-nums ${caja != null && caja.monto < 0 ? "text-red-700" : ""}`}>{caja === null ? "—" : clp(caja.monto)}</p>
+        <p className="text-xs text-tinta-suave">{caja === null ? "No disponible" : !caja.real ? "Lo anotado en Lentia · falta leer Mercado Pago o contar el efectivo"
+          : `Mercado Pago + efectivo contado${caja.porVerificar ? " · por verificar" : ""}`}</p>
       </Link>
     </div>
 

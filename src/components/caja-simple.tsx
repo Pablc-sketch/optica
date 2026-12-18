@@ -88,7 +88,7 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           : "Lo que hay en Mercado Pago y en efectivo. Lo que no calza con Lentia está abajo, en Falta cuadrar."}</p>
         {d.reservaMarcos && d.reservaMarcos.costo > 0 && chequeo && <p className="mt-2 rounded-xl bg-white/80 px-3 py-2 text-sm text-slate-700">
           {d.reservaMarcos.pendiente > 0
-            ? <>Reservado para reponer marcos de {chequeo.nombre}: <b className="tabular-nums">{clp(d.reservaMarcos.pendiente)}</b>{cuentas.total.real !== null ? <> · libre para repartir <b className="tabular-nums">{clp(cuentas.total.real - d.reservaMarcos.pendiente)}</b></> : null}. No se reparte hasta que compres marcos.</>
+            ? <>Apartado para reponer marcos de {chequeo.nombre}: <b className="tabular-nums">{clp(d.reservaMarcos.pendiente)}</b>. No se reparte hasta que compres marcos. Lo que alcanza para sueldos está abajo, en Sueldos por pagar.</>
             : <>Marcos de {chequeo.nombre} ya repuestos: costaron {clp(d.reservaMarcos.costo)} y las compras de marcos anotadas en el chequeo lo cubren. No queda plata por apartar.</>}
         </p>}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -186,13 +186,30 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
 }
 
 // Sueldos por pagar con las reglas de Pablo, sumando desde el mes pasado.
+// Primero Isadora, después se descuenta lo del mes (IVA real, gastos sin
+// sede), 20% al ahorro y el resto mitad y mitad.
 export function SueldosPorPagar({ d }: { d: Datos }) {
   const { chequeo, cuentas } = d;
-  const sueldosVista = d.sueldosPeriodo?.total ?? d.sueldos?.map(x => ({ ...x, destino: chequeo ? { id: chequeo.id, independiente: Boolean(chequeo.independiente) } : null })) ?? null;
+  const p = d.sueldosPeriodo;
+  const sueldosVista = p?.total ?? d.sueldos?.map(x => ({ ...x, destino: chequeo ? { id: chequeo.id, independiente: Boolean(chequeo.independiente) } : null })) ?? null;
   if (!sueldosVista) return null;
+  const faltaSueldos = sueldosVista.filter(x => x.persona !== "ahorro").reduce((t, x) => t + Math.max(0, x.falta), 0);
+  const ahorro = sueldosVista.find(x => x.persona === "ahorro")?.total ?? 0;
+  const caja = cuentas?.total.real ?? null;
+  const queda = p && caja !== null ? caja + p.porCobrar - faltaSueldos - p.ivaPorPagar - p.fidesPorPagar : null;
   return <div id="sueldos" className="scroll-mt-20 rounded-3xl bg-white p-5 shadow-sm">
-          <h3 className="font-semibold">Sueldos por pagar{d.sueldosPeriodo && d.sueldosPeriodo.grupos.length > 1 ? ` · ${d.sueldosPeriodo.grupos.map(g => g.nombre).join(" + ")}` : ""}</h3>
-          <p className="text-xs text-slate-500">Con la venta, el gasto real y el IVA de arriba. Se mueven solos cuando se anota un gasto. Diego no va aquí: lo que se le paga es gasto de ayudante.</p>
+          <h3 className="font-semibold">Sueldos por pagar{p && p.grupos.length > 1 ? ` · ${p.grupos.map(g => g.nombre).join(" + ")}` : ""}</h3>
+          <p className="text-xs text-slate-500">Primero va Isadora. Después se descuentan el IVA del mes y los gastos sin sede, va el ahorro y el resto se reparte. Diego no va aquí: lo que se le paga es gasto de ayudante.</p>
+          {p && p.utilidad !== null && <details className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-medium">Cómo sale: para repartir {clp(p.utilidad)}</summary>
+            <ul className="mt-1.5 flex flex-col gap-1 text-xs">
+              {p.grupos.map(g => g.base && <li key={g.id} className="flex justify-between gap-3"><span>Utilidad de {g.nombre} (ya sin Isadora ni el IVA que estima Lentia)</span><b className="tabular-nums">{clp(g.base.utilidad)}</b></li>)}
+              {p.descuentos.map(x => <li key={x.clave}><div className="flex justify-between gap-3"><span>{x.titulo}</span><b className="tabular-nums">{signo(-x.monto)}</b></div>
+                {x.detalle && <p className="text-slate-500">{x.detalle.join(" · ")}</p>}</li>)}
+              <li className="flex justify-between gap-3 border-t pt-1 font-semibold"><span>Para repartir</span><span className="tabular-nums">{clp(p.utilidad)}</span></li>
+            </ul>
+          </details>}
+          {p?.avisos.map(a => <Link key={a.texto} href={a.href} className="mt-2 block rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{a.texto} →</Link>)}
           <ul className="mt-1 flex flex-col divide-y text-sm">{sueldosVista.map(x => <li key={x.persona} className="py-2.5">
             <div className="flex items-baseline justify-between gap-3">
               <span className="font-medium">{x.nombre}</span>
@@ -215,9 +232,20 @@ export function SueldosPorPagar({ d }: { d: Datos }) {
                   <option value="digital">Mercado Pago (transferencia)</option><option value="efectivo">Efectivo</option></select></label>
               </CajaFormulario></div>
             </details>}
-            {d.sueldosPeriodo && d.sueldosPeriodo.grupos.length > 1 && <p className="mt-1 text-xs text-slate-500">{d.sueldosPeriodo.grupos.map(g => {
-              const y = g.sueldos.find(z => z.persona === x.persona); return y ? `${g.nombre}: ${clp(y.total)}${y.retirado ? ` (pagado ${clp(y.retirado)})` : ""}` : null; }).filter(Boolean).join(" · ")}</p>}
+            {x.persona === "isadora" && p && p.grupos.length > 1 && <p className="mt-1 text-xs text-slate-500">{p.grupos.map(g => {
+              const y = g.sueldos.find(z => z.persona === x.persona); return y ? `${g.nombre}: ${clp(y.total)}` : null; }).filter(Boolean).join(" · ")}</p>}
           </li>)}</ul>
-          {cuentas?.total.real != null && <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">Hay en caja <b className="tabular-nums">{clp(cuentas.total.real)}</b>. Falta pagar <b className="tabular-nums">{clp(sueldosVista.filter(x => x.persona !== "ahorro").reduce((t, x) => t + Math.max(0, x.falta), 0))}</b>. Cada pago anotado baja la caja de donde sale.</p>}
+          {p && caja !== null && queda !== null ? <div className={`mt-2 rounded-xl px-3 py-2 text-sm ${queda >= ahorro ? "bg-emerald-50 text-emerald-950" : "bg-amber-50 text-amber-950"}`}>
+            <p className="font-semibold">¿Alcanza?</p>
+            <ul className="mt-1 flex flex-col gap-0.5 text-xs">
+              <li className="flex justify-between gap-3"><span>Hay en caja (Mercado Pago + efectivo contado){cuentas?.total.estado === "por_verificar" ? ", por verificar" : ""}</span><b className="tabular-nums">{clp(caja)}</b></li>
+              <li className="flex justify-between gap-3"><span>Por cobrar de estos operativos</span><b className="tabular-nums">+{clp(p.porCobrar)}</b></li>
+              <li className="flex justify-between gap-3"><span>Sueldos que faltan pagar</span><b className="tabular-nums">−{clp(faltaSueldos)}</b></li>
+              <li className="flex justify-between gap-3"><span>IVA por pagar</span><b className="tabular-nums">−{clp(p.ivaPorPagar)}</b></li>
+              {p.fidesPorPagar > 0 && <li className="flex justify-between gap-3"><span>Fides por pagar (lo que estima Lentia)</span><b className="tabular-nums">−{clp(p.fidesPorPagar)}</b></li>}
+              <li className="flex justify-between gap-3 border-t pt-1 font-semibold"><span>Queda</span><span className="tabular-nums">{clp(queda)}</span></li>
+            </ul>
+            <p className="mt-1 text-xs">{queda >= ahorro ? <>Alcanza para el ahorro de {clp(ahorro)}.</> : <>El ahorro debería ser {clp(ahorro)}: faltan {clp(ahorro - queda)}.</>} Cada pago anotado baja la caja de donde sale.</p>
+          </div> : caja !== null && <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">Hay en caja <b className="tabular-nums">{clp(caja)}</b>. Falta pagar <b className="tabular-nums">{clp(faltaSueldos)}</b> en sueldos.</p>}
         </div>;
 }
