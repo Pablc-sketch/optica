@@ -147,7 +147,7 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           </Link>
         </div>}
 
-        {d.sueldos && <div className="rounded-3xl bg-white p-5 shadow-sm">
+        {d.sueldos && <div id="sueldos" className="scroll-mt-20 rounded-3xl bg-white p-5 shadow-sm">
           <h3 className="font-semibold">Sueldos hasta hoy</h3>
           <p className="text-xs text-slate-500">Con la venta, el gasto real y el IVA de arriba. Se mueven solos cuando se anota un gasto. Diego no va aquí: lo que se le paga es gasto de ayudante.</p>
           <ul className="mt-1 flex flex-col divide-y text-sm">{d.sueldos.map(x => <li key={x.persona} className="py-2.5">

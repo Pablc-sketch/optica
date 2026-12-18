@@ -255,28 +255,11 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
         <Indicador titulo="Disponible para repartir hoy" valor={disponibleHoy} tono="verde"
           detalle={datos.retirosSinAsignar ? "Hay retiros por conciliar" : disponibleHoy === null ? "Falta confirmar saldo o efectivo" : "Después de reservar los compromisos"} />
-        <Indicador titulo="Ahorro de la óptica" valor={caja.repartoPendiente.ahorro} tono="azul" detalle="Estimado después de cubrir costos y sueldos" />
         <Indicador titulo="IVA reservado del chequeo" valor={n.iva} tono="ambar" detalle={datos.ivaSinCredito ? "Estimado sin crédito fiscal de los meses sin datos" : "Incluido en el cálculo del líquido"} />
       </dl>
-      <div className="rounded-2xl bg-white p-3 shadow-sm">
-        <h3 className="font-semibold">Sueldos del {chequeo.independiente ? "operativo" : "chequeo"}</h3>
-        <SueldosReparto nombres={nombres} pagado={caja.retirado} pendiente={caja.repartoPendiente} disponible={pagable} registro={registro} />
-      </div>
-      <Desplegable titulo="Utilidad y sueldos por operativo">
-        <ul className="divide-y divide-tinta/10">
-          {datos.repartoOperativos.map(f => <li key={f.sede.id} className="space-y-2 py-2 text-sm">
-            <div className="flex flex-wrap justify-between gap-2">
-              <Link href={`/operativos/${f.sede.id}/cierre#sueldos`} className="font-semibold underline">{f.sede.nombre} · ver cierre</Link>
-              <span className="tabular-nums">Utilidad {clp(f.utilidad)}</span>
-            </div>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {PERSONAS_SUELDO.map(p => <div key={p}><dt>{nombres[p]} por pagar</dt>
-                <dd className="font-semibold tabular-nums">{clp(f.pendiente[p])}</dd></div>)}
-              <div><dt>Por cobrar</dt><dd className="font-semibold tabular-nums">{clp(f.porCobrar)}</dd></div>
-            </dl>
-          </li>)}
-        </ul>
-      </Desplegable>
+      <Link href="/caja#sueldos" className="block rounded-2xl bg-sky-50 p-4 text-sm text-sky-900 shadow-sm hover:bg-sky-100">
+        <b>Sueldos y ahorro: en Caja → Inicio.</b> Ahí salen con las reglas de ustedes (Isadora 10% de la venta sin el Club, Pamela y Pablo mitad y mitad de lo que queda, ahorro 20%), lo pagado, lo que falta y el botón para anotar cada pago.
+      </Link>
       {datos.retirosSinAsignar && <p className="rounded-xl bg-amber-50 p-3 text-sm">
         Asocia los retiros históricos antes de registrar otro pago. <Link href="/reportes#retiros" className="font-semibold underline">Ir a Reportes</Link>
       </p>}
