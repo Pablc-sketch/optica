@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { clp } from "@/lib/clp";
+import { cargarPendientes } from "@/lib/resumen-pendientes";
 import { inicioDelDia } from "@/lib/fechas";
 import { cargarCuentas } from "@/lib/datos-caja-simple";
 import { cierreMensual } from "@/lib/cierre-mensual";
@@ -24,15 +25,14 @@ export async function PanelMensual({db,tenant,hoy,mes,vista}:{db:DB;tenant:strin
   const anterior = new Date(Date.UTC(a,b-2,1)).toISOString().slice(0,7);
   const meses = [...new Set([actual,anterior,mes])];
   const version = await db.rpc("version_caja_reparto");
-  const [cuentas, cierres, mp, negativos, inicial, sueltas] = await Promise.all([
+  const [cuentas, cierres, mp, negativos, conteos, pendientes] = await Promise.all([
     cargarCuentas(db,tenant,hoy), Promise.all(meses.map(m => cierreMensual(db,tenant,hoy,m))),
     db.from("mercadopago_conciliacion").select("monto,conciliacion").eq("tenant_id",tenant).eq("estado","approved")
-      .gte("fecha",inicioDelDia(anterior+"-01")).neq("conciliacion","confirmado").limit(1000),
+      .gte("fecha",inicioDelDia(anterior+"-01")).neq("conciliacion","vinculado").limit(1000),
     db.from("inventario").select("stock_actual").eq("tenant_id",tenant).lt("stock_actual",0).limit(1000),
-    db.from("caja_conteos").select("esperado,contado,created_at").eq("tenant_id",tenant).lt("created_at",inicioDelDia(anterior+"-01"))
-      .order("created_at",{ascending:false}).limit(1),
-    db.from("ordenes_trabajo").select("folio,costo_laboratorio,costo_laboratorio_2,par_cancelado").eq("tenant_id",tenant)
-      .is("operativo_id",null).neq("estado","cancelado").gte("fecha_ingreso",inicioDelDia(anterior+"-01")).limit(1000),
+    db.from("caja_conteos").select("esperado,contado,created_at").eq("tenant_id",tenant)
+      .order("created_at",{ascending:false}).limit(500),
+    cargarPendientes(db),
   ]);
   const final = await db.rpc("version_caja_reparto");
   const estable = !version.error && !final.error && version.data != null && version.data === final.data;
@@ -40,15 +40,16 @@ export async function PanelMensual({db,tenant,hoy,mes,vista}:{db:DB;tenant:strin
   const recientes = cierres.slice(0,2);
   const total = (f:(c:typeof m)=>number) => recientes.reduce((s,c) => s+f(c),0);
   const metas = total(c => c.liquidacion.ahorro.falta);
-  const obligaciones = total(c => c.obligaciones);
-  const porRevisar = (mp.data ?? []).filter(p => ["sin_abono","confirmar_paciente","venta_anulada"].includes(p.conciliacion));
-  const fuera = (sueltas.data ?? []).reduce((s,x) => s + (x.par_cancelado === 1 ? 0 : Number(x.costo_laboratorio)) + (x.par_cancelado === 2 ? 0 : Number(x.costo_laboratorio_2)),0);
-  const valida = estable && cuentas?.total.estado === "cuadra" && !recientes.some(c => c.incompleto || c.exceso || c.revisar)
-    && !mp.error && !porRevisar.length && !sueltas.error && !fuera && !negativos.error && !negativos.data?.length;
-  const caja = disponibilidad(cuentas?.total.real ?? null, obligaciones, metas, total(c => c.socios), valida);
+  const obligaciones = total(c => c.obligaciones) + pendientes.sinOperativo.total;
+  const porRevisar = mp.data ?? [];
+  const fuera = pendientes.sinOperativo.total;
+  const valida = !recientes.some(c=>c.vendido && !c.declarado) && estable && cuentas?.total.estado === "cuadra" && !recientes.some(c => c.incompleto || c.exceso || c.revisar)
+    && !mp.error && !porRevisar.length && !pendientes.error && !negativos.error && !negativos.data?.length;
+  const caja = disponibilidad(pendientes.error ? null : cuentas?.total.real ?? null, obligaciones, metas, total(c => c.socios), valida);
   const corte = cuentas?.reporteMP.saldo;
   const ef = cuentas?.efectivo;
-  const base = inicial.data?.[0];
+  const primera = recientes.flatMap(c => c.grupos.filter(g=>g.n.vendido).map(g=>g.chequeo.desde)).sort()[0];
+  const base = primera && conteos.data?.find(c=>Date.parse(c.created_at)<Date.parse(inicioDelDia(primera)));
   const l = m.liquidacion;
   return <div className="space-y-4">
     {vista === "inicio" && <>
@@ -80,14 +81,14 @@ export async function PanelMensual({db,tenant,hoy,mes,vista}:{db:DB;tenant:strin
           <p className="text-xs text-slate-600">{nombre(anterior)} y {nombre(actual)} · sin arrastrar sueldos entre meses</p>
           <Linea texto="Impuestos y contador pendientes" valor={total(c => c.faltaImpuesto+c.liquidacion.contadorPendiente)}/>
           <Linea texto="Comisiones por pagar" valor={total(c=>c.comisionPendiente)}/>
-          <Linea texto="Fides pendiente o estimado" valor={total(c=>c.faltaFides)}/>
+          <Linea texto="Fides pendiente o estimado" valor={pendientes.error ? null : total(c=>c.faltaFides)+fuera}/>
           <Linea texto="Fides por verificar, reservado" valor={total(c=>c.revisar)}/>
           <Linea texto="Reposición de marcos" valor={total(c=>c.marcos)}/>
           <Linea texto="Terreno, reintegros y abonos en exceso" valor={total(c=>c.otros+c.exceso)}/>
           <div className="border-t pt-2"><Linea texto="Total reservado antes de socios" valor={obligaciones}/></div>
-          <Linea texto="Ahorro cubierto según saldos" valor={caja.cubierto}/>
+          <Linea texto="Ahorro cubierto según saldos" valor={valida ? caja.cubierto : null}/>
           {recientes.some(c=>c.incompleto) && <p className="text-xs text-amber-800">Previsiones incompletas. Los totales son parciales.</p>}
-          {fuera > 0 && <p className="text-xs text-amber-800">Fuera del total hay {clp(fuera)} en OT sin sede. Revisa si ya se facturaron. Folios {sueltas.data?.map(x=>x.folio).join(", ")}.</p>}
+          {fuera > 0 && <p className="text-xs text-amber-800">Incluye OT sin sede por {clp(fuera)}. Comprueba si entraron en una factura conjunta. {pendientes.sinOperativo.ots.map(x=>"OT "+x.folio+" · "+clp(x.pendiente)).join(" / ")}.</p>}
           <Link href="/cobros" className="block rounded-xl bg-teal-50 p-3 font-bold text-teal-900">Por cobrar {clp(total(c=>c.cobrar))} →</Link>
         </section>
       </div>

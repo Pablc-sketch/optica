@@ -53,7 +53,9 @@ export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: st
     // cobros sincronizado no acredita el saldo disponible.
     const salidas = await Promise.all(["retiros_sueldo", "gastos_globales", "caja_movimientos"].map(tabla =>
       supabase.from(tabla).select("id").eq("tenant_id", tenantId).eq("caja", "digital").gt("created_at", s.hasta).limit(1)));
-    if (!s.vigente || salidas.some(x => x.error || x.data?.length)) {
+    const abonos = await supabase.from("pagos_abonos").select("id").eq("tenant_id", tenantId).neq("medio_pago","efectivo").gt("fecha",s.hasta).limit(1);
+    const dev = await supabase.from("devoluciones_venta").select("abono_id").eq("tenant_id",tenantId).eq("caja","digital").gt("devuelto_en",s.hasta).limit(1);
+    if (!s.vigente || abonos.error || abonos.data?.length || dev.error || dev.data?.length || salidas.some(x => x.error || x.data?.length)) {
       mp.real = null; mp.diferencia = null; mp.nueva = null; mp.estado = "por_verificar";
       mp.motivo = "Corte antiguo o con movimientos posteriores. Actualiza el saldo.";
     }
