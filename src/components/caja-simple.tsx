@@ -3,6 +3,7 @@ import { clp } from "@/lib/clp";
 import { rentabilidad, type CostoComparado, type CuentaConciliada, type PorCuadrar } from "@/lib/caja-simple";
 import type { cargarCajaSimple } from "@/lib/datos-caja-simple";
 import CajaFormulario from "@/components/caja-formulario";
+import { anotarPagoSueldo } from "@/lib/actions/pago-sueldo";
 
 type Datos = Awaited<ReturnType<typeof cargarCajaSimple>>;
 const hora = (iso: string) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
@@ -154,8 +155,25 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
               <span className="font-medium">{x.nombre}</span>
               <span className="tabular-nums"><b>{clp(x.total)}</b></span>
             </div>
-            <p className="text-xs text-slate-500">{x.regla}{x.retirado ? ` Ya sacó ${clp(x.retirado)}.` : ""} {x.falta > 0 ? `Falta ${clp(x.falta)}.` : x.falta < 0 ? `Sacó ${clp(-x.falta)} de más.` : "Al día."}</p>
+            <p className="text-xs text-slate-500">{x.regla}</p>
+            <div className="mt-1.5 grid grid-cols-2 gap-2 text-xs">
+              <span className="rounded-lg bg-slate-50 px-2 py-1">Pagado <b className="tabular-nums">{clp(x.retirado)}</b></span>
+              <span className={`rounded-lg px-2 py-1 ${x.falta > 0 ? "bg-amber-50 text-amber-900" : x.falta < 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-900"}`}>
+                {x.falta > 0 ? <>Falta <b className="tabular-nums">{clp(x.falta)}</b></> : x.falta < 0 ? <>De más <b className="tabular-nums">{clp(-x.falta)}</b></> : "Al día"}</span>
+            </div>
+            {x.persona !== "ahorro" && chequeo && <details className="mt-1.5">
+              <summary className="inline-block cursor-pointer rounded-full bg-sky-700 px-3 py-1 text-xs font-semibold text-white">Anotar pago</summary>
+              <div className="mt-2"><CajaFormulario texto={`Anotar pago a ${x.nombre}`} guardar={anotarPagoSueldo}>
+                <input type="hidden" name="id" value={crypto.randomUUID()} /><input type="hidden" name="persona" value={x.persona} />
+                <input type="hidden" name={chequeo.independiente ? "operativo" : "chequeo"} value={chequeo.id} />
+                <label className="text-sm">Monto<input name="monto" type="number" min="1" step="1" required inputMode="numeric" defaultValue={x.falta > 0 ? x.falta : undefined}
+                  className="mt-1 w-full rounded-xl border px-3 py-2 text-lg tabular-nums" /></label>
+                <label className="text-sm">Sale de<select name="caja" required defaultValue="digital" className="mt-1 w-full rounded-xl border px-3 py-2">
+                  <option value="digital">Mercado Pago (transferencia)</option><option value="efectivo">Efectivo</option></select></label>
+              </CajaFormulario></div>
+            </details>}
           </li>)}</ul>
+          {cuentas?.total.real != null && <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">Hay en caja <b className="tabular-nums">{clp(cuentas.total.real)}</b>. Falta pagar <b className="tabular-nums">{clp(d.sueldos.filter(x => x.persona !== "ahorro").reduce((t, x) => t + Math.max(0, x.falta), 0))}</b>. Cada pago anotado baja la caja de donde sale.</p>}
         </div>}
 
         {d.sedesResultado.length > 1 && <div className="rounded-3xl bg-white p-5 shadow-sm">
