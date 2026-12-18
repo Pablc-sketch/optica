@@ -45,6 +45,7 @@ export async function cargarPendientes(supabase: Awaited<ReturnType<typeof creat
     lista.push({ operativoId: op.id, nombre: op.nombre, fecha: op.fecha,
       sueldos: { isadora: 0, madre: 0, pablo: 0 },
       fides: n.desglose.totalCristales,
+      fidesReal: op.costo_fides_real ?? null,
       marcos: n.desglose.totalArmazones,
       gastos: costos.reduce((s, c) => s + Math.max(0, c.total - c.pagado), 0),
       ahorro: 0,

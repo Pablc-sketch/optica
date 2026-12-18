@@ -320,3 +320,21 @@ describe("un conteo vale lo que se contó", () => {
     expect(ocurrioDespues({ fecha: "2026-12-18" }, corte)).toBe(true);
   });
 });
+
+import { fidesPorPagar } from "../src/lib/fides-por-pagar";
+describe("falta pagar a Fides en Inicio", () => {
+  const base = { fecha: "2026-11-23", real: null as number | null };
+  it("un operativo con su pago a Fides anotado no aparece aunque Lentia estime más", () => {
+    const r = fidesPorPagar([{ ...base, operativoId: "t", nombre: "Trapiche", estimado: 60477, pagado: 53203 }]);
+    expect(r.filas.length).toBe(0); expect(r.total).toBe(0);
+  });
+  it("sin pago anotado falta lo que estima Lentia, y baja al pagarlo", () => {
+    const nv = { ...base, operativoId: "nv", nombre: "Sede Nueva Vida", fecha: "2026-12-12", estimado: 71567, pagado: 0 };
+    expect(fidesPorPagar([nv]).total).toBe(71567);
+    expect(fidesPorPagar([{ ...nv, pagado: 70000 }]).total).toBe(0);
+  });
+  it("con el total real anotado falta lo real menos lo pagado", () => {
+    const r = fidesPorPagar([{ ...base, operativoId: "x", nombre: "X", estimado: 90000, real: 100000, pagado: 60000 }], 5000);
+    expect(r.filas[0].monto).toBe(40000); expect(r.filas[0].estimado).toBe(false); expect(r.total).toBe(45000);
+  });
+});

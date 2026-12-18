@@ -9,6 +9,8 @@ import { leerTodas } from "@/lib/leer-todas";
 import { cargarAgenda } from "@/lib/agenda-servidor";
 import { diaBreve, mostrarFechas, rangosDisponibles, RUTA_AGENDA, urlAgenda } from "@/lib/agenda";
 import { resumirCaja } from "@/lib/caja";
+import { cargarPendientes } from "@/lib/resumen-pendientes";
+import { fidesPorPagar } from "@/lib/fides-por-pagar";
 import CabeceraPagina from "@/components/cabecera-pagina";
 import Icono, { type NombreIcono } from "@/components/icono";
 
@@ -86,13 +88,18 @@ export default async function Dashboard() {
   );
   const hoy = hoyEnChile();
   const hasta = sumarDias(hoy, 90);
-  const [ventas, entregas, agenda, caja] = await Promise.all([
+  const [ventas, entregas, agenda, caja, pendientes] = await Promise.all([
     leerTodas((a, b) => supabase.from("ventas").select("id,total").eq("anulada", false)
       .gte("fecha", inicioDelDia(hoy)).lte("fecha", finDelDia(hoy)).order("id").range(a, b)),
     supabase.from("ordenes_trabajo").select("id", { count: "exact", head: true }).eq("estado", "listo"),
     cargarAgenda(supabase, perfil.tenant_id, hoy, hasta),
     saldoRegistrado(supabase, perfil.tenant_id),
+    cargarPendientes(supabase).catch(() => null),
   ]);
+  const fides = pendientes && !pendientes.error ? fidesPorPagar(pendientes.detalle.map(o => ({
+    operativoId: o.operativoId, nombre: o.nombre, fecha: o.fecha,
+    estimado: o.fides, real: o.fidesReal ?? null, pagado: o.pagado.fides,
+  })), pendientes.sinOperativo.total) : null;
   const libres = agenda.error ? [] : rangosDisponibles(agenda.disponibilidad, agenda.eventos, hoy, hasta).slice(0, 3);
   const proximos = agenda.eventos.filter(o => o.estado === "confirmado" || o.estado === "pendiente");
   const porConfirmar = proximos.filter(o => o.tipo === "propio" && o.estado === "pendiente");
@@ -145,6 +152,25 @@ export default async function Dashboard() {
         <p className="text-xs text-tinta-suave">{caja === null ? "No disponible" : "Saldo registrado · ver reparto en Caja"}</p>
       </Link>
     </div>
+
+    <section aria-label="Falta pagar a Fides" className="rounded-2xl bg-white p-4 shadow-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="font-bold">Falta pagar a Fides</h2>
+        <b className="text-xl tabular-nums">{fides ? clp(fides.total) : "—"}</b>
+      </div>
+      {!fides && <p className="mt-1 text-sm text-tinta-suave">No disponible por ahora.</p>}
+      {fides && fides.total === 0 && <p className="mt-1 text-sm text-emerald-800">Todo pagado a Fides.</p>}
+      {fides && fides.total > 0 && <ul className="mt-1 divide-y divide-tinta/10 text-sm">
+        {fides.filas.map(f => <li key={f.operativoId}><Link href={`/operativos/${f.operativoId}/cierre#costos`} className="flex items-baseline justify-between gap-3 py-2.5">
+          <span className="min-w-0"><b className="block break-words">{f.nombre}</b>
+            <span className="text-xs text-tinta-suave">{Number(f.fecha.slice(8))}/{Number(f.fecha.slice(5, 7))}{f.estimado ? " · estimado por Lentia" : ""}</span></span>
+          <span className="shrink-0 font-semibold tabular-nums">{clp(f.monto)}</span>
+        </Link></li>)}
+        {fides.sinOperativo > 0 && <li className="flex items-baseline justify-between gap-3 py-2.5">
+          <span>Órdenes sin operativo</span><span className="font-semibold tabular-nums">{clp(fides.sinOperativo)}</span></li>}
+      </ul>}
+      <p className="mt-2 text-xs text-tinta-suave">Baja sola cuando anotan el pago a Fides del operativo.</p>
+    </section>
 
     {!agenda.error && <section className="rounded-2xl bg-white p-4 shadow-sm">
       <div className="flex items-center justify-between gap-2">

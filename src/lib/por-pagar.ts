@@ -6,6 +6,8 @@ export type OperativoPorPagar = {
   operativoId: string; nombre: string; fecha: string;
   sueldos: { isadora: number; madre: number; pablo: number };
   fides: number; marcos?: number; gastos: number; ahorro: number;
+  // Total real cobrado por Fides, si está anotado en el operativo.
+  fidesReal?: number | null;
   pagado: { isadora: number; madre: number; pablo: number; fides: number; marcos?: number; gastos: number; ahorro: number };
 };
 export type PendienteOperativo = {
