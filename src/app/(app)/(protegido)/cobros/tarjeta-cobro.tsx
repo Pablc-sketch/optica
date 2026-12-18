@@ -7,6 +7,7 @@ import { cobrarSaldo, entregarVenta } from "@/lib/actions/ventas";
 import { clp } from "@/lib/clp";
 import { formatearMonto, montoANumero } from "@/lib/formato";
 import ElegirCobroMercadoPago from "@/components/elegir-cobro-mercadopago";
+import ConfirmarEntrega from "@/components/confirmar-entrega";
 import CampoVoucher from "@/components/campo-voucher";
 import { requiereVoucher, validarVoucher } from "@/lib/voucher";
 
@@ -21,6 +22,8 @@ export type FilaCobro = {
   enProceso: number;
   entregados: number;
   ordenes?: { id: string; folio: number; pares: number; estado: string; empaque?: string | null }[];
+  // OTs listas que se marcan al confirmar la entrega (se muestran sus folios).
+  paraEntregar?: { id: string; folio: number }[];
 };
 
 const MEDIOS = [
@@ -40,6 +43,7 @@ export default function TarjetaCobro({ fila, mercadoPago = false }: { fila: Fila
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [numeroVoucher, setNumeroVoucher] = useState("");
   const [pendiente, iniciar] = useTransition();
+  const [confirmando, setConfirmando] = useState(false);
   const operacion = useRef<string | null>(null);
 
   const digitos = String(fila.telefono ?? "").replace(/\D/g, "");
@@ -73,7 +77,8 @@ export default function TarjetaCobro({ fila, mercadoPago = false }: { fila: Fila
 
   function entregar() {
     iniciar(async () => {
-      const r = await entregarVenta(fila.ventaId);
+      const r = await entregarVenta(fila.ventaId, fila.paraEntregar?.map(ot => ot.id));
+      setConfirmando(false);
       setMensaje(r.ok ? "✓ Marcado como entregado" : (r.error ?? "No se pudo marcar"));
       if (r.ok) router.refresh();
     });
@@ -137,7 +142,7 @@ export default function TarjetaCobro({ fila, mercadoPago = false }: { fila: Fila
           <button
             type="button"
             disabled={pendiente}
-            onClick={entregar}
+            onClick={() => { setMensaje(null); setConfirmando(true); }}
             className="flex-1 rounded-xl border-2 border-tinta/20 px-4 py-3 text-base font-semibold hover:bg-crema disabled:opacity-50"
           >
             Entregar
@@ -162,6 +167,11 @@ export default function TarjetaCobro({ fila, mercadoPago = false }: { fila: Fila
           Reembolso
         </Link>
       </div>
+
+      {confirmando && (
+        <ConfirmarEntrega nombre={fila.nombre} folios={fila.paraEntregar?.map(ot => ot.folio) ?? []}
+          pendiente={pendiente} onConfirmar={entregar} onCancelar={() => setConfirmando(false)} />
+      )}
 
       {abierto && (
         <div className="mt-3 flex flex-col gap-3 rounded-xl bg-emerald-50 p-3">

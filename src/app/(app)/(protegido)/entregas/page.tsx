@@ -154,6 +154,7 @@ export default async function Entregas({ searchParams }: {
       total: venta.total, pagado, saldo: Math.max(0, venta.total - pagado), listos,
       enProceso: otsVenta.reduce((total, ot) => total + paresOT(ot), 0) - listos,
       entregados: [...entregadas.values()].reduce((total, ot) => total + paresOT(ot), 0),
+      paraEntregar: otsVenta.filter(ot => ot.estado === "listo").map(ot => ({ id: ot.id, folio: ot.folio })),
       ordenes: otsVenta.map(ot => ({ id: ot.id, folio: ot.folio, pares: paresOT(ot), estado: ESTADOS_ENTREGA[ot.estado] ?? ot.estado,
         // Al empaquetar: marco, micas y estuche. Se muestra cuando el lente
         // ya está listo o cuando el marco lleva micas o estuche anotados.
