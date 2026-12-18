@@ -80,6 +80,9 @@ export async function crearOperativo(formData: FormData) {
       tipo_venue: (TIPOS_VENUE as readonly string[]).includes(tipoVenue) ? tipoVenue : null,
       direccion: String(formData.get("direccion") ?? "").trim() || null,
       notas: String(formData.get("notas") ?? "").trim() || null,
+      // Isadora ya no va a los operativos (Pablo, 18-12-2026): por defecto
+      // no lleva comisión. Se marca en el operativo cuando sí fue.
+      comision_vendedora_pct: 0,
     })
     .select("id")
     .single();
@@ -384,4 +387,16 @@ export async function actualizarEntregaOperativo(formData: FormData): Promise<{ 
   revalidatePath("/entregas");
   revalidatePath("/ot");
   return { ok: true };
+}
+
+// Isadora va a los operativos solo por excepción (Pablo, 18-12-2026). Este
+// interruptor marca si fue: 10% de la venta de ese operativo, o nada.
+export async function marcarIsadoraOperativo(formData: FormData) {
+  const { supabase } = await requerirAdmin();
+  const id = String(formData.get("id") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  const fue = String(formData.get("fue") ?? "") === "1";
+  const { error } = await supabase.from("operativos").update({ comision_vendedora_pct: fue ? 10 : 0 }).eq("id", id);
+  if (error) throw error;
+  for (const ruta of [`/operativos/${id}`, "/caja", "/", "/reportes"]) revalidatePath(ruta);
 }

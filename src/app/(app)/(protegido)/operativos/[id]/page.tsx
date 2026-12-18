@@ -8,7 +8,7 @@ import Link from "next/link";
 import { rutaVentaReceta } from "@/lib/contexto-venta";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { actualizarDetallesOperativo, actualizarOperativo, actualizarSueldosOperativo } from "@/lib/actions/operativos";
+import { actualizarDetallesOperativo, actualizarOperativo, actualizarSueldosOperativo, marcarIsadoraOperativo } from "@/lib/actions/operativos";
 import { formatearRut } from "@/lib/rut";
 import { formatearTelefono, telefonoParaWhatsapp } from "@/lib/formato";
 import { nombreCristal, rangoParaPosicion } from "@/lib/cristales";
@@ -745,6 +745,14 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
             {/* El % se edita acá arriba, antes del desglose, para que no
                 haya que buscarlo — es lo primero que se ve al abrir la
                 tarjeta. */}
+            <form action={marcarIsadoraOperativo} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm">
+              <input type="hidden" name="id" value={operativo.id} />
+              <span><b>¿Isadora fue a este operativo?</b> {Number(operativo.comision_vendedora_pct) > 0
+                ? `Sí: lleva ${Number(operativo.comision_vendedora_pct)}% de la venta.` : "No: no lleva comisión."}</span>
+              <button name="fue" value={Number(operativo.comision_vendedora_pct) > 0 ? "0" : "1"}
+                className="rounded-full bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white">
+                {Number(operativo.comision_vendedora_pct) > 0 ? "Marcar que no fue" : "Marcar que sí fue"}</button>
+            </form>
             {!operativo.chequeo_id && <form action={actualizarSueldosOperativo} className="grid grid-cols-1 gap-3 rounded-xl bg-white p-3 sm:grid-cols-3">
               <input type="hidden" name="id" value={operativo.id} />
               <label className="flex flex-col gap-1 text-xs font-medium text-sky-900">
