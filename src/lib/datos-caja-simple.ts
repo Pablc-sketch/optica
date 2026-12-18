@@ -9,7 +9,7 @@ import { restarDias } from "./fechas";
 import { gastosDeOperativo, type GastosOperativo } from "./gastos-operativo";
 import type { Chequeo, SedeChequeo } from "./chequeos";
 import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
-  listaPorCuadrar, rentabilidad, costosReales, sueldosHastaHoy, diaChile, libroAlCorte, type GastoSimple, type Lectura,
+  listaPorCuadrar, rentabilidad, costosReales, sueldosHastaHoy, sumarSueldos, type GrupoSueldos, diaChile, libroAlCorte, type GastoSimple, type Lectura,
   type MovimientoCaja } from "./caja-simple";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
@@ -101,12 +101,12 @@ async function gruposDeVenta(supabase: Cliente, tenantId: string, filtro?: { des
 const ambitoDe = (supabase: Cliente, tenantId: string, c: Chequeo) =>
   buscarAmbitoReparto(supabase, tenantId, c.independiente ? { operativo: c.id } : { chequeo: c.id });
 
-export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy: string, chequeoId?: string) {
+export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy: string, chequeoId?: string, soloSueldos = false) {
   const chequeos = await gruposDeVenta(supabase, tenantId) ?? [];
   const chequeo = chequeos.find(c => c.id === chequeoId) ?? chequeos.find(c => c.desde <= hoy && hoy <= c.hasta)
     ?? chequeos.find(c => c.desde <= hoy) ?? null;
   const [cuentas, ambito] = await Promise.all([
-    cargarCuentas(supabase, tenantId, hoy),
+    soloSueldos ? Promise.resolve(null) : cargarCuentas(supabase, tenantId, hoy),
     chequeo ? ambitoDe(supabase, tenantId, chequeo) : null,
   ]);
   const datos = ambito ? await cargarCajaChequeo(supabase, tenantId, ambito.chequeo, ambito.sedes, hoy) : null;
@@ -189,7 +189,21 @@ export async function cargarCajaSimple(supabase: Cliente, tenantId: string, hoy:
     comisionIsadora: Number(datos.n.comisionVentas ?? 0), isadoraPct: Number(chequeo.comision_isadora_pct ?? 0),
     utilidad: ventaReal.utilidad, ahorroPct: Number(chequeo.ahorro_pct ?? 0), pamelaPct: Number(chequeo.reparto_pamela_pct ?? 50),
     retiros: (datos.retiros ?? []) as { persona: string; monto: number }[] }) : null;
-  return { chequeo, chequeos, sedes, datos, venta: ventaReal, ventaLentia: venta, costos, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja,
+  // Sueldos por pagar desde el mes pasado: cada chequeo con su cuenta, sumados.
+  let sueldosPeriodo: { total: ReturnType<typeof sumarSueldos>; grupos: GrupoSueldos[] } | null = null;
+  if (!soloSueldos) {
+    const [a, m] = hoy.split("-").map(Number);
+    const inicio = new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 10);
+    const grupos: GrupoSueldos[] = [];
+    for (const c of chequeos.filter(c => c.desde >= inicio && c.desde <= hoy)) {
+      const s = c.id === chequeo?.id ? sueldos
+        : (await cargarCajaSimple(supabase, tenantId, hoy, c.id, true).catch(() => null))?.sueldos ?? null;
+      if (s && s.some(x => x.total !== 0 || x.retirado !== 0))
+        grupos.push({ id: c.id, nombre: c.nombre, desde: c.desde, independiente: Boolean(c.independiente), sueldos: s });
+    }
+    if (grupos.length) sueldosPeriodo = { total: sumarSueldos(grupos), grupos: grupos.sort((x, y) => x.desde.localeCompare(y.desde)) };
+  }
+  return { chequeo, chequeos, sedes, datos, venta: ventaReal, sueldosPeriodo, ventaLentia: venta, costos, categorias, iva, cuentas, alertas, fidesSinConfirmar, soloCaja,
     gastos: delChequeo, sedesResultado: sedesReal, compartidos, porCuadrar, rentab, sueldos, reservaMarcos };
 }
 

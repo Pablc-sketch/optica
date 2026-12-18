@@ -27,7 +27,7 @@ import type { Chequeo } from '@/lib/chequeos';
 import CajaHistorial from '@/components/caja-historial';
 import SueldosGlobales from '@/components/sueldos-globales';
 import PagoFidesSinOperativo from '@/components/pago-fides-sin-operativo';
-import CajaSimple from '@/components/caja-simple';
+import CajaSimple, { SueldosPorPagar } from '@/components/caja-simple';
 import CajaMes from '@/components/caja-mes';
 import { cargarCajaSimple, cargarMesCaja } from '@/lib/datos-caja-simple';
 export const dynamic = 'force-dynamic';
@@ -72,7 +72,8 @@ export default async function Caja({ searchParams }: {
   if (vista === 'sueldos') return <div className="mx-auto max-w-6xl space-y-4 pb-6">
     <CabeceraPagina seccion="Operación" titulo="Caja y gastos" />
     {navegacion}
-    <Link href="/caja#sueldos" className="block rounded-2xl bg-sky-50 p-4 text-sky-900 shadow-sm hover:bg-sky-100"><b>Los sueldos ahora están en Caja → Inicio.</b> Ahí ves lo que le toca a cada uno con sus reglas, lo pagado, lo que falta y anotas cada pago.</Link>
+    {await (async () => { const d = await cargarCajaSimple(supabase, tenantId, hoyEnChile()).catch(e => { console.error('caja sueldos', e); return null; });
+      return d ? <SueldosPorPagar d={d} /> : <p role="alert" className="rounded-xl bg-red-50 p-4">No se pudieron calcular los sueldos. Recarga para reintentar.</p>; })()}
     <details className="rounded-2xl bg-white p-4 shadow-sm"><summary className="cursor-pointer text-sm font-semibold text-slate-600">Cálculo antiguo (no usar para pagar)</summary>
       <SueldosGlobales supabase={supabase} tenantId={tenantId} mes={params.mes} /></details>
   </div>;

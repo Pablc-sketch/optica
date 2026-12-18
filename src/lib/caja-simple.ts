@@ -480,3 +480,22 @@ export function sueldosHastaHoy(e: { comisionIsadora: number; isadoraPct: number
   ];
   return filas.map(f => { const r = retirado(f.persona); return { ...f, retirado: r, falta: f.total - r }; });
 }
+
+// Sueldos de varios chequeos juntos (regla de Pablo, 18-12-2026: los de
+// noviembre no se han pagado, así que se suman a los de diciembre). Cada
+// chequeo trae lo suyo y lo ya pagado; aquí se suma por persona. El pago
+// nuevo se anota en el chequeo más viejo al que todavía le falta.
+export type GrupoSueldos = { id: string; nombre: string; desde: string; independiente: boolean; sueldos: SueldoHastaHoy[] };
+export type SueldoPeriodo = SueldoHastaHoy & { destino: { id: string; independiente: boolean } | null };
+export function sumarSueldos(grupos: readonly GrupoSueldos[]): SueldoPeriodo[] {
+  const orden = [...grupos].sort((a, b) => a.desde.localeCompare(b.desde) || a.id.localeCompare(b.id));
+  const base = orden.find(g => g.sueldos.length)?.sueldos ?? [];
+  return base.map(f => {
+    const de = orden.map(g => ({ g, x: g.sueldos.find(y => y.persona === f.persona) })).filter(v => v.x);
+    const total = de.reduce((t, v) => t + v.x!.total, 0), retirado = de.reduce((t, v) => t + v.x!.retirado, 0);
+    const conFalta = de.find(v => v.x!.falta > 0) ?? de[de.length - 1];
+    const reglas = [...new Set(de.map(v => v.x!.regla))];
+    return { ...f, regla: reglas.join(" "), total, retirado, falta: total - retirado,
+      destino: conFalta ? { id: conFalta.g.id, independiente: conFalta.g.independiente } : null };
+  });
+}

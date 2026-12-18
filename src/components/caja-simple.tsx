@@ -147,34 +147,7 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           </Link>
         </div>}
 
-        {d.sueldos && <div id="sueldos" className="scroll-mt-20 rounded-3xl bg-white p-5 shadow-sm">
-          <h3 className="font-semibold">Sueldos hasta hoy</h3>
-          <p className="text-xs text-slate-500">Con la venta, el gasto real y el IVA de arriba. Se mueven solos cuando se anota un gasto. Diego no va aquí: lo que se le paga es gasto de ayudante.</p>
-          <ul className="mt-1 flex flex-col divide-y text-sm">{d.sueldos.map(x => <li key={x.persona} className="py-2.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="font-medium">{x.nombre}</span>
-              <span className="tabular-nums"><b>{clp(x.total)}</b></span>
-            </div>
-            <p className="text-xs text-slate-500">{x.regla}</p>
-            <div className="mt-1.5 grid grid-cols-2 gap-2 text-xs">
-              <span className="rounded-lg bg-slate-50 px-2 py-1">Pagado <b className="tabular-nums">{clp(x.retirado)}</b></span>
-              <span className={`rounded-lg px-2 py-1 ${x.falta > 0 ? "bg-amber-50 text-amber-900" : x.falta < 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-900"}`}>
-                {x.falta > 0 ? <>Falta <b className="tabular-nums">{clp(x.falta)}</b></> : x.falta < 0 ? <>De más <b className="tabular-nums">{clp(-x.falta)}</b></> : "Al día"}</span>
-            </div>
-            {x.persona !== "ahorro" && chequeo && <details className="mt-1.5">
-              <summary className="inline-block cursor-pointer rounded-full bg-sky-700 px-3 py-1 text-xs font-semibold text-white">Anotar pago</summary>
-              <div className="mt-2"><CajaFormulario texto={`Anotar pago a ${x.nombre}`} guardar={anotarPagoSueldo}>
-                <input type="hidden" name="id" value={crypto.randomUUID()} /><input type="hidden" name="persona" value={x.persona} />
-                <input type="hidden" name={chequeo.independiente ? "operativo" : "chequeo"} value={chequeo.id} />
-                <label className="text-sm">Monto<input name="monto" type="number" min="1" step="1" required inputMode="numeric" defaultValue={x.falta > 0 ? x.falta : undefined}
-                  className="mt-1 w-full rounded-xl border px-3 py-2 text-lg tabular-nums" /></label>
-                <label className="text-sm">Sale de<select name="caja" required defaultValue="digital" className="mt-1 w-full rounded-xl border px-3 py-2">
-                  <option value="digital">Mercado Pago (transferencia)</option><option value="efectivo">Efectivo</option></select></label>
-              </CajaFormulario></div>
-            </details>}
-          </li>)}</ul>
-          {cuentas?.total.real != null && <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">Hay en caja <b className="tabular-nums">{clp(cuentas.total.real)}</b>. Falta pagar <b className="tabular-nums">{clp(d.sueldos.filter(x => x.persona !== "ahorro").reduce((t, x) => t + Math.max(0, x.falta), 0))}</b>. Cada pago anotado baja la caja de donde sale.</p>}
-        </div>}
+        <SueldosPorPagar d={d} />
 
         {d.sedesResultado.length > 1 && <div className="rounded-3xl bg-white p-5 shadow-sm">
           <h3 className="font-semibold">Rentabilidad por sede</h3>
@@ -210,4 +183,41 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
       </> : <p className="mt-3 rounded-2xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">Todo cuadra.</p>}
     </section>
   </div>;
+}
+
+// Sueldos por pagar con las reglas de Pablo, sumando desde el mes pasado.
+export function SueldosPorPagar({ d }: { d: Datos }) {
+  const { chequeo, cuentas } = d;
+  const sueldosVista = d.sueldosPeriodo?.total ?? d.sueldos?.map(x => ({ ...x, destino: chequeo ? { id: chequeo.id, independiente: Boolean(chequeo.independiente) } : null })) ?? null;
+  if (!sueldosVista) return null;
+  return <div id="sueldos" className="scroll-mt-20 rounded-3xl bg-white p-5 shadow-sm">
+          <h3 className="font-semibold">Sueldos por pagar{d.sueldosPeriodo && d.sueldosPeriodo.grupos.length > 1 ? ` · ${d.sueldosPeriodo.grupos.map(g => g.nombre).join(" + ")}` : ""}</h3>
+          <p className="text-xs text-slate-500">Con la venta, el gasto real y el IVA de arriba. Se mueven solos cuando se anota un gasto. Diego no va aquí: lo que se le paga es gasto de ayudante.</p>
+          <ul className="mt-1 flex flex-col divide-y text-sm">{sueldosVista.map(x => <li key={x.persona} className="py-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-medium">{x.nombre}</span>
+              <span className="tabular-nums"><b>{clp(x.total)}</b></span>
+            </div>
+            <p className="text-xs text-slate-500">{x.regla}</p>
+            <div className="mt-1.5 grid grid-cols-2 gap-2 text-xs">
+              <span className="rounded-lg bg-slate-50 px-2 py-1">Pagado <b className="tabular-nums">{clp(x.retirado)}</b></span>
+              <span className={`rounded-lg px-2 py-1 ${x.falta > 0 ? "bg-amber-50 text-amber-900" : x.falta < 0 ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-900"}`}>
+                {x.falta > 0 ? <>Falta <b className="tabular-nums">{clp(x.falta)}</b></> : x.falta < 0 ? <>De más <b className="tabular-nums">{clp(-x.falta)}</b></> : "Al día"}</span>
+            </div>
+            {x.persona !== "ahorro" && x.destino && <details className="mt-1.5">
+              <summary className="inline-block cursor-pointer rounded-full bg-sky-700 px-3 py-1 text-xs font-semibold text-white">Anotar pago</summary>
+              <div className="mt-2"><CajaFormulario texto={`Anotar pago a ${x.nombre}`} guardar={anotarPagoSueldo}>
+                <input type="hidden" name="id" value={crypto.randomUUID()} /><input type="hidden" name="persona" value={x.persona} />
+                <input type="hidden" name={x.destino.independiente ? "operativo" : "chequeo"} value={x.destino.id} />
+                <label className="text-sm">Monto<input name="monto" type="number" min="1" step="1" required inputMode="numeric" defaultValue={x.falta > 0 ? x.falta : undefined}
+                  className="mt-1 w-full rounded-xl border px-3 py-2 text-lg tabular-nums" /></label>
+                <label className="text-sm">Sale de<select name="caja" required defaultValue="digital" className="mt-1 w-full rounded-xl border px-3 py-2">
+                  <option value="digital">Mercado Pago (transferencia)</option><option value="efectivo">Efectivo</option></select></label>
+              </CajaFormulario></div>
+            </details>}
+            {d.sueldosPeriodo && d.sueldosPeriodo.grupos.length > 1 && <p className="mt-1 text-xs text-slate-500">{d.sueldosPeriodo.grupos.map(g => {
+              const y = g.sueldos.find(z => z.persona === x.persona); return y ? `${g.nombre}: ${clp(y.total)}${y.retirado ? ` (pagado ${clp(y.retirado)})` : ""}` : null; }).filter(Boolean).join(" · ")}</p>}
+          </li>)}</ul>
+          {cuentas?.total.real != null && <p className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">Hay en caja <b className="tabular-nums">{clp(cuentas.total.real)}</b>. Falta pagar <b className="tabular-nums">{clp(sueldosVista.filter(x => x.persona !== "ahorro").reduce((t, x) => t + Math.max(0, x.falta), 0))}</b>. Cada pago anotado baja la caja de donde sale.</p>}
+        </div>;
 }

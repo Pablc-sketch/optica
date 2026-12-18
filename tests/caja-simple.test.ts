@@ -338,3 +338,24 @@ describe("falta pagar a Fides en Inicio", () => {
     expect(r.filas[0].monto).toBe(40000); expect(r.filas[0].estimado).toBe(false); expect(r.total).toBe(45000);
   });
 });
+
+import { sumarSueldos } from "../src/lib/caja-simple";
+describe("sueldos de noviembre y diciembre juntos", () => {
+  const fila = (persona: "isadora" | "madre" | "pablo" | "ahorro", total: number, retirado: number) =>
+    ({ persona, nombre: persona, regla: "r", total, retirado, falta: total - retirado });
+  const nov = { id: "a", nombre: "Chequeo 1", desde: "2026-11-23", independiente: false,
+    sueldos: [fila("isadora", 381284, 0), fila("madre", 699449, 580000), fila("pablo", 699448, 140000), fill("ahorro")] };
+  function fill(p: "ahorro") { return fila(p, 349724, 0); }
+  const dic = { id: "b", nombre: "Sede Nueva Vida", desde: "2026-12-12", independiente: true,
+    sueldos: [fila("isadora", 25800, 0), fila("madre", 10000, 0), fila("pablo", 10000, 0), fila("ahorro", 5000, 0)] };
+  it("suma lo de cada mes y resta lo ya pagado", () => {
+    const r = sumarSueldos([dic, nov]);
+    expect(r.find(x => x.persona === "isadora")!.falta).toBe(407084);
+    expect(r.find(x => x.persona === "madre")!.falta).toBe(129449);
+    expect(r.find(x => x.persona === "pablo")!.falta).toBe(569448);
+  });
+  it("el pago se anota en el chequeo más viejo al que le falta", () => {
+    const r = sumarSueldos([dic, nov]);
+    expect(r.find(x => x.persona === "pablo")!.destino!.id).toBe("a");
+  });
+});
