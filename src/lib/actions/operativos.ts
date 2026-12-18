@@ -83,6 +83,7 @@ export async function crearOperativo(formData: FormData) {
       // Isadora ya no va a los operativos (Pablo, 18-12-2026): por defecto
       // no lleva comisión. Se marca en el operativo cuando sí fue.
       comision_vendedora_pct: 0,
+      ...(tenantId === process.env.MERCADOPAGO_TENANT_ID ? { ahorro_pct: 20 } : {}),
     })
     .select("id")
     .single();
@@ -399,4 +400,25 @@ export async function marcarIsadoraOperativo(formData: FormData) {
   const { error } = await supabase.from("operativos").update({ comision_vendedora_pct: fue ? 10 : 0 }).eq("id", id);
   if (error) throw error;
   for (const ruta of [`/operativos/${id}`, "/caja", "/", "/reportes"]) revalidatePath(ruta);
+}
+
+export async function guardarApoyoDiario(formData: FormData) {
+  const { supabase, tenantId } = await requerirAdmin();
+  const id = String(formData.get("id") ?? "");
+  const dias = Number(formData.get("dias")), anterior = Number(formData.get("anterior"));
+  if (tenantId !== process.env.MERCADOPAGO_TENANT_ID || !/^[0-9a-f-]{36}$/i.test(id)
+    || !formData.has("dias") || !Number.isInteger(dias) || dias < 0 || dias > 31 || anterior % 60000 !== 0) return;
+  const [pagos, asignaciones] = await Promise.all([
+    supabase.from("gastos_globales").select("monto").eq("tenant_id", tenantId).eq("operativo_id", id)
+      .like("descripcion", "Costo operativo · costo_ayudante · %"),
+    supabase.from("gastos_asignaciones").select("monto").eq("tenant_id", tenantId).eq("operativo_id", id)
+      .eq("clave","costo_ayudante").is("anulado_en",null)
+  ]);
+  if (pagos.error || asignaciones.error || [...pagos.data, ...asignaciones.data].reduce((s,p)=>s+Number(p.monto),0) > dias*60000)
+    throw new Error("Verifica los pagos de ayudante antes de cambiar las jornadas.");
+  const r = await supabase.from("operativos").update({ costo_ayudante:dias*60000, comision_vendedora_pct:0 })
+    .eq("id",id).eq("tenant_id",tenantId).gte("fecha","2026-12-18").eq("costo_ayudante",anterior)
+    .is("cierre_financiero_en",null).is("pagos_saldados_en",null).select("id").single();
+  if (r.error) throw new Error("Revisa si el operativo cambió o está cerrado.");
+  for (const ruta of ["/operativos/"+id, "/caja", "/", "/reportes", "/gastos"]) revalidatePath(ruta);
 }

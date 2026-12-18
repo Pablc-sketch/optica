@@ -68,7 +68,7 @@ export async function cargarCajaChequeo(
       leerTodas((a, b) => supabase.from("ventas").select(
         `id,operativo_id,total,fecha,boleta_fecha,pagos_abonos(monto,medio_pago,fecha),
          venta_items(producto_id,cantidad,precio_unitario,descripcion,descuento,cristal_slot,
-           ordenes_trabajo:ot_id(estado,costo_laboratorio,costo_laboratorio_2,tipo_lente,tratamiento,tipo_lente_2,tratamiento_2,marco_propio,marco_propio_2,armazon_producto_id,armazon_producto_id_2,
+           ordenes_trabajo:ot_id(folio,par_cancelado,estado,costo_laboratorio,costo_laboratorio_2,tipo_lente,tratamiento,tipo_lente_2,tratamiento_2,marco_propio,marco_propio_2,armazon_producto_id,armazon_producto_id_2,
              marco_1:armazon_producto_id(costo),marco_2:armazon_producto_id_2(costo)),
            productos:producto_id(costo,categoria))`
       ).eq("tenant_id", tenantId).eq("anulada", false).lt("fecha", corte).in("operativo_id", lote).order("id").range(a, b)),
@@ -76,7 +76,7 @@ export async function cargarCajaChequeo(
         .in("operativo_id", lote).lte("fecha", hoy).order("id").range(a, b)),
       leerTodas((a, b) => supabase.from("gastos_asignaciones").select(columnasAsignacion).eq("tenant_id", tenantId)
         .in("operativo_id", lote).is("anulado_en", null).order("id").range(a, b)),
-      leerTodas((a, b) => supabase.from("retiros_sueldo").select("id,persona,monto,operativo_id,fecha,created_at").eq("tenant_id", tenantId)
+      leerTodas((a, b) => supabase.from("retiros_sueldo").select("id,persona,monto,operativo_id,fecha,created_at,es_sueldo").eq("tenant_id", tenantId)
         .in("operativo_id", lote).lte("fecha", hoy).order("id").range(a, b)),
     ]))),
     chequeo.independiente ? { data: [], error: null } : leerTodas((a, b) => supabase.from("gastos_globales")
@@ -84,7 +84,7 @@ export async function cargarCajaChequeo(
       .lte("fecha", hoy).order("fecha", { ascending: false }).order("id").range(a, b)),
     supabase.from("tenants").select("comision_debito_pct,comision_credito_pct,reparto_etiquetas").eq("id", tenantId).single(),
     chequeo.independiente ? { data: [], error: null } : leerTodas((a, b) => supabase.from("retiros_sueldo")
-      .select("id,persona,monto,operativo_id,fecha,created_at").eq("tenant_id", tenantId).eq("chequeo_id", chequeo.id)
+      .select("id,persona,monto,operativo_id,fecha,created_at,es_sueldo").eq("tenant_id", tenantId).eq("chequeo_id", chequeo.id)
       .lte("fecha", hoy).order("id").range(a, b)),
     supabase.from("retiros_sueldo").select("id").eq("tenant_id", tenantId)
       .is("operativo_id", null).is("chequeo_id", null).neq("monto", 0)
@@ -93,7 +93,7 @@ export async function cargarCajaChequeo(
   const compartidos = gastos.data ?? [];
   const directos = datos.flatMap(([, , g]) => g.data ?? []);
   const asignacionesLocales = datos.flatMap(([, , , a]) => a.data ?? []);
-  const retiros = [...datos.flatMap(([, , , , r]) => r.data ?? []), ...(retirosGrupo.data ?? [])];
+  const retiros = [...new Map([...datos.flatMap(([, , , , r]) => r.data ?? []), ...(retirosGrupo.data ?? [])].map(r => [r.id, r])).values()];
   const propios = [...new Map([...compartidos, ...directos].map(g => [g.id, g])).values()];
   const idsPropios = new Set(propios.map(g => g.id));
   const externos = [...new Set(asignacionesLocales.map(a => a.gasto_id).filter(id => !idsPropios.has(id)))];
@@ -104,7 +104,7 @@ export async function cargarCajaChequeo(
     ...venta, pagos_abonos: venta.pagos_abonos.filter(p => Date.parse(p.fecha) < Date.parse(corte)),
   }));
   const mesActual = hoy.slice(0, 7) + "-01";
-  const ventasPorPeriodo = new Map<string, number>([[mesActual, 0]]);
+  const ventasPorPeriodo = new Map<string, number>([[mesActual, 0], [chequeo.desde.slice(0, 7) + "-01", 0]]);
   for (const venta of ventas) {
     const periodo = periodoTributario(venta);
     // Base del IVA: solo lo cobrado con tarjeta (débito y crédito).
@@ -158,10 +158,10 @@ export async function cargarCajaChequeo(
     { ahorroPct: Number(chequeo.ahorro_pct), parteMadrePct: Number(chequeo.reparto_pamela_pct ?? 50) }, equipos.cobertura);
   const repartoOperativos = repartoPorOperativo(n, caja, retiros, gastosDirectos);
   return { n: { ...n, reparto: caja.reparto }, caja, repartoOperativos, compartidos, ventas, ivaSinCredito, gastosEquipos,
-    retirosSinAsignar: Boolean(retirosSinAsignar.data?.length), retiros, sii: periodos.find(p => p.periodo === mesActual)?.sii ?? null, tenant: tenant.data };
+    retirosSinAsignar: Boolean(retirosSinAsignar.data?.length), retiros, sii: periodos.find(p => p.periodo === chequeo.desde.slice(0, 7) + "-01")?.sii ?? null, tenant: tenant.data };
 }
 
-async function cargarSiiPeriodo(
+export async function cargarSiiPeriodo(
   supabase: Awaited<ReturnType<typeof createClient>>, tenantId: string, periodo: string, hoy: string,
 ) {
   const [anio, mes] = periodo.split("-").map(Number);

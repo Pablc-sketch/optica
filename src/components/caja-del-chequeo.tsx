@@ -118,9 +118,9 @@ function RecuadroCostos({ datos, titulo, clave, chequeo, hoy }: {
   </details>;
 }
 
-export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, saldos, version, abrirDetalle }: {
+export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, saldos, version, abrirDetalle, mensual }: {
   chequeo: Chequeo; opciones: Chequeo[]; sedes: SedeChequeo[]; datos: Datos; hoy: string;
-  saldos: Awaited<ReturnType<typeof saldosReparto>>; version: string | null; abrirDetalle?: boolean;
+  saldos: Awaited<ReturnType<typeof saldosReparto>>; version: string | null; abrirDetalle?: boolean; mensual?: boolean;
 }) {
   const { caja, n, sii } = datos;
   const nombres = { ...etiquetasReparto(datos.tenant?.reparto_etiquetas), ahorro: "Ahorro" };
@@ -160,7 +160,7 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
         <button className="rounded-lg bg-tinta px-3 py-2 text-sm font-semibold text-white transition motion-safe:active:scale-95">Ver</button>
       </form>}
     </div>
-    <ResumenSimpleChequeo chequeo={chequeo} datos={datos} saldos={saldos} />
+    {mensual ? <Link className="rounded-xl bg-teal-50 p-4 font-semibold text-teal-900" href={"/caja?ver=mes&mes="+chequeo.desde.slice(0,7)}>Consultar rentabilidad, reservas y sueldos del mes →</Link> : <ResumenSimpleChequeo chequeo={chequeo} datos={datos} saldos={saldos} />}
     <Desplegable titulo="Registrar gasto (bencina, comida, hospedaje, equipos…)">
       <div className="grid items-start gap-3 sm:grid-cols-2">
         {!chequeo.independiente && <details className="rounded-xl border border-tinta/15 px-3">
@@ -253,12 +253,12 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
         <Link href="/caja?ver=sueldos" className="text-sm font-semibold underline">Sueldos globales de la óptica</Link>
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
-        <Indicador titulo="Disponible para repartir hoy" valor={disponibleHoy} tono="verde"
-          detalle={datos.retirosSinAsignar ? "Hay retiros por conciliar" : disponibleHoy === null ? "Falta confirmar saldo o efectivo" : "Después de reservar los compromisos"} />
-        <Indicador titulo="IVA reservado del chequeo" valor={n.iva} tono="ambar" detalle={datos.ivaSinCredito ? "Estimado sin crédito fiscal de los meses sin datos" : "Incluido en el cálculo del líquido"} />
+        {mensual ? <Link href={"/caja?ver=sueldos&mes="+chequeo.desde.slice(0,7)} className="font-semibold underline">Ver sueldo mensual →</Link> : <Indicador titulo="Disponible para repartir hoy" valor={disponibleHoy} tono="verde"
+          detalle={datos.retirosSinAsignar ? "Hay retiros por conciliar" : disponibleHoy === null ? "Falta confirmar saldo o efectivo" : "Después de reservar los compromisos"} />}
+        <Indicador titulo="Estimación interna sobre tarjetas" valor={n.iva} tono="ambar" detalle={datos.ivaSinCredito ? "Estimado sin crédito fiscal de los meses sin datos" : "Incluido en el cálculo del líquido"} />
       </dl>
       <Link href="/caja#sueldos" className="block rounded-2xl bg-sky-50 p-4 text-sm text-sky-900 shadow-sm hover:bg-sky-100">
-        <b>Sueldos y ahorro: en Caja → Inicio.</b> Ahí salen con las reglas de ustedes (Isadora 10% de la venta sin el Club, Pamela y Pablo mitad y mitad de lo que queda, ahorro 20%), lo pagado, lo que falta y el botón para anotar cada pago.
+        <b>Sueldos y ahorro</b> · Revisa el mes de trabajo en Caja antes de registrar un pago.
       </Link>
       {datos.retirosSinAsignar && <p className="rounded-xl bg-amber-50 p-3 text-sm">
         Asocia los retiros históricos antes de registrar otro pago. <Link href="/reportes#retiros" className="font-semibold underline">Ir a Reportes</Link>
@@ -278,7 +278,7 @@ export default function CajaDelChequeo({ chequeo, opciones, sedes, datos, hoy, s
             ["Reintegros por pagar", -caja.porReembolsar],
             ["Comisión de ventas por pagar", -caja.comisionPendiente],
             ["IVA pendiente del chequeo", -caja.ivaPendienteCaja],
-            ["Caja cobrada después de compromisos", caja.saldoTrasPagos],
+            ["Caja del grupo sin sumar stock", caja.saldoTrasPagos - caja.compraStock],
             ["Ventas pendientes de cobro", n.porCobrar],
           ].filter(([, valor]) => valor !== 0).map(([etiqueta, valor]) => (
             <div key={etiqueta} className="flex justify-between gap-2"><dt>{etiqueta}</dt><dd className="tabular-nums">{clp(Number(valor))}</dd></div>

@@ -8,7 +8,7 @@ import Link from "next/link";
 import { rutaVentaReceta } from "@/lib/contexto-venta";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { actualizarDetallesOperativo, actualizarOperativo, actualizarSueldosOperativo, marcarIsadoraOperativo } from "@/lib/actions/operativos";
+import { actualizarDetallesOperativo, actualizarOperativo, actualizarSueldosOperativo, marcarIsadoraOperativo, guardarApoyoDiario } from "@/lib/actions/operativos";
 import { formatearRut } from "@/lib/rut";
 import { formatearTelefono, telefonoParaWhatsapp } from "@/lib/formato";
 import { nombreCristal, rangoParaPosicion } from "@/lib/cristales";
@@ -163,6 +163,7 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
   ]);
 
   const operativo = operativoRes.data;
+  const apoyoDiario = tenantId === process.env.MERCADOPAGO_TENANT_ID && operativo?.fecha >= "2026-12-18";
   if (!operativo) notFound();
 
   const recetas = recetasRes.data ?? [];
@@ -745,15 +746,24 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
             {/* El % se edita acá arriba, antes del desglose, para que no
                 haya que buscarlo — es lo primero que se ve al abrir la
                 tarjeta. */}
-            <form action={marcarIsadoraOperativo} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm">
+            {apoyoDiario ? <form action={guardarApoyoDiario} className="space-y-2 rounded-xl bg-white p-3 text-sm">
+              <input type="hidden" name="id" value={operativo.id} />
+              <input type="hidden" name="anterior" value={Number(operativo.costo_ayudante ?? 0)} />
+              <p className="font-bold">Equipo habitual · tecnólogo y vendedora</p>
+              <p>Apoyo excepcional a $60.000 por jornada sin comisión. Incluye este costo una sola vez. El pago se registra en Gastos como ayudante.</p>
+              {Number(operativo.costo_ayudante ?? 0) % 60000 === 0 ? <div className="flex flex-wrap gap-2">
+                <label>Jornadas <input className="w-20 rounded-lg border p-2" type="number" min="0" max="31" name="dias" required defaultValue={Number(operativo.costo_ayudante ?? 0)/60000}/></label>
+                <button className="rounded-lg bg-sky-800 px-3 py-2 font-semibold text-white">Guardar jornadas</button>
+              </div> : <Link className="underline" href={"/gastos?op="+operativo.id}>Revisar costo de ayudante existente</Link>}
+            </form> : <form action={marcarIsadoraOperativo} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm">
               <input type="hidden" name="id" value={operativo.id} />
               <span><b>¿Isadora fue a este operativo?</b> {Number(operativo.comision_vendedora_pct) > 0
                 ? `Sí: lleva ${Number(operativo.comision_vendedora_pct)}% de la venta.` : "No: no lleva comisión."}</span>
               <button name="fue" value={Number(operativo.comision_vendedora_pct) > 0 ? "0" : "1"}
                 className="rounded-full bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white">
                 {Number(operativo.comision_vendedora_pct) > 0 ? "Marcar que no fue" : "Marcar que sí fue"}</button>
-            </form>
-            {!operativo.chequeo_id && <form action={actualizarSueldosOperativo} className="grid grid-cols-1 gap-3 rounded-xl bg-white p-3 sm:grid-cols-3">
+            </form>}
+            {!apoyoDiario && !operativo.chequeo_id && <form action={actualizarSueldosOperativo} className="grid grid-cols-1 gap-3 rounded-xl bg-white p-3 sm:grid-cols-3">
               <input type="hidden" name="id" value={operativo.id} />
               <label className="flex flex-col gap-1 text-xs font-medium text-sky-900">
                 % comisión Isadora

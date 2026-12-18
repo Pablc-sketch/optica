@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { clp } from "@/lib/clp";
-import { rutaReparto, type cargarRepartoOperativo } from "@/lib/datos-caja-chequeo";
+import { type cargarRepartoOperativo } from "@/lib/datos-caja-chequeo";
 import { etiquetasReparto } from "@/lib/etiquetas-reparto";
 import { cierrePorConfirmar } from "@/lib/reparto-operativos";
 import { finalizarSueldosOperativo } from "@/lib/actions/reparto";
@@ -30,7 +30,7 @@ export default function ResumenReparto({ resumen, operativo, version }: {
     <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
       {[
         [fila.porCobrar ? "Utilidad proyectada" : "Utilidad del operativo", fila.utilidad],
-        ["Cobrado", fila.cobrado], ["Por cobrar", fila.porCobrar], ["Ahorro de la óptica", fila.pendiente.ahorro],
+        ["Cobrado", fila.cobrado], ["Por cobrar", fila.porCobrar], ["Ahorro teórico de la sede", fila.pendiente.ahorro],
       ].map(([nombre, monto]) => <div key={nombre} className="rounded-lg bg-sky-50 p-2">
         <dt>{nombre}</dt><dd className="font-bold tabular-nums">{clp(Number(monto))}</dd>
       </div>)}
@@ -49,7 +49,7 @@ export default function ResumenReparto({ resumen, operativo, version }: {
         </div>)}
       </dl>
     </details>
-    <SueldosReparto nombres={nombres} pagado={fila.pagado} pendiente={fila.pendiente} registro={registro} />
+    <details><summary className="cursor-pointer text-sm">Simulación por sede · el pago se calcula por mes</summary><SueldosReparto nombres={nombres} pagado={fila.pagado} pendiente={fila.pendiente} registro={registro} /></details>
     {!chequeo.independiente && <p className="text-xs text-tinta-suave">
       Incluye la parte de los gastos y pagos compartidos de {chequeo.nombre}.
     </p>}
@@ -67,6 +67,6 @@ export default function ResumenReparto({ resumen, operativo, version }: {
         <input type="hidden" name="version" value={version} />
       </CajaFormulario>}
     </>}
-    <Link href={rutaReparto(chequeo)} className="inline-block text-sm font-semibold underline">Pagar sueldos en Caja</Link>
+    <Link href={"/caja?ver=sueldos&mes="+chequeo.desde.slice(0,7)} className="inline-block text-sm font-semibold underline">Revisar sueldo mensual en Caja</Link>
   </section>;
 }

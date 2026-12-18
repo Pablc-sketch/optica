@@ -28,7 +28,7 @@ export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: st
   ]);
   const t = caja.data as { entro_efectivo: number; salio_efectivo: number; entro_digital: number;
     entro_debito: number; entro_credito: number; salio_digital: number } | null;
-  if (caja.error || !t) return null;
+  if (caja.error || !t || bancos.error || conteos.error || tenant.error) return null;
   const libro = resumirCaja({ entroEfectivo: t.entro_efectivo, salioEfectivo: t.salio_efectivo, entroDigital: t.entro_digital,
     entroDebito: t.entro_debito, entroCredito: t.entro_credito, salioDigital: t.salio_digital }, {
     comisionDebitoPct: Number(tenant.data?.comision_debito_pct ?? 0), comisionCreditoPct: Number(tenant.data?.comision_credito_pct ?? 0) });
@@ -48,9 +48,23 @@ export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: st
   const lecturasEf: Lectura[] = (conteos.data ?? []).map(c => ({ real: Number(c.contado),
     libro: movsEf ? libroAlCorte(libro.hayEfectivo, movsEf, c.created_at) : Number(c.esperado), en: c.created_at }));
   const mp = conciliarCuenta(lecturasMP, libro.hayDigital, hoy, 1000);
+  if (s.estado === "reporte" && mp.lecturaEn === s.hasta) {
+    // No proyectar un reporte antiguo como saldo de hoy. Un archivo de
+    // cobros sincronizado no acredita el saldo disponible.
+    const salidas = await Promise.all(["retiros_sueldo", "gastos_globales", "caja_movimientos"].map(tabla =>
+      supabase.from(tabla).select("id").eq("tenant_id", tenantId).eq("caja", "digital").gt("created_at", s.hasta).limit(1)));
+    if (!s.vigente || salidas.some(x => x.error || x.data?.length)) {
+      mp.real = null; mp.diferencia = null; mp.nueva = null; mp.estado = "por_verificar";
+      mp.motivo = "Corte antiguo o con movimientos posteriores. Actualiza el saldo.";
+    }
+  }
   const efectivo = conciliarCuenta(lecturasEf, libro.hayEfectivo, hoy, 0);
+  if (!movsEf) {
+    efectivo.estado = "por_verificar"; efectivo.real = null; efectivo.diferencia = null;
+    efectivo.motivo = "Faltan movimientos del conteo.";
+  }
   return { libro, mp, efectivo, total: estadoCaja(mp, efectivo), origenMP,
-    reporteMP: { estado: cuenta.reporteEstado ?? null, error: cuenta.reporteError ?? null, saldo: s } };
+    ultimaSync: cuenta.ultimaCorrecta, estadoSync: cuenta.estado, reporteMP: { estado: cuenta.reporteEstado ?? null, error: cuenta.reporteError ?? null, saldo: s } };
 }
 
 // Movimientos de efectivo desde un día (incluido): + entra al sobre, − sale.
@@ -223,7 +237,7 @@ export async function cargarMesCaja(supabase: Cliente, tenantId: string, hoy: st
   for (const c of grupos.filter(g => g.desde <= hoy).reverse()) {
     const ambito = await ambitoDe(supabase, tenantId, c);
     const datos = ambito ? await cargarCajaChequeo(supabase, tenantId, ambito.chequeo, ambito.sedes, hoy) : null;
-    filas.push({ chequeo: c, venta: datos ? ventaConIva(datos.n, Boolean(datos.sii?.declarado)).venta : null, ivaDeclarado: Boolean(datos?.sii?.declarado) });
+    filas.push({ chequeo: c, datos, venta: datos ? ventaConIva(datos.n, Boolean(datos.sii?.declarado)).venta : null, ivaDeclarado: Boolean(datos?.sii?.declarado) });
   }
   // Lo de un gasto general que ya se asignó a una sede se cuenta en esa sede.
   const ids = (generales.data ?? []).map(g => g.id);
@@ -231,6 +245,7 @@ export async function cargarMesCaja(supabase: Cliente, tenantId: string, hoy: st
   for (let i = 0; i < ids.length; i += 50) {
     const r = await supabase.from("gastos_asignaciones").select("gasto_id,monto").eq("tenant_id", tenantId)
       .in("gasto_id", ids.slice(i, i + 50)).is("anulado_en", null);
+    if (r.error) return null;
     for (const x of r.data ?? []) asignado.set(x.gasto_id, (asignado.get(x.gasto_id) ?? 0) + Number(x.monto));
   }
   const netos = ((generales.data ?? []) as GastoSimple[]).map(g => ({ ...g, monto: Math.max(0, g.monto - (asignado.get(g.id) ?? 0)) }));
