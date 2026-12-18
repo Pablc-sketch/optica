@@ -199,7 +199,7 @@ export default async function OperativosPage() {
           <div className="flex flex-wrap gap-2">
             {o.estado !== "cancelado" && <Link href={`/operativos/${o.id}/cierre#sueldos`}
               className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white">
-              {o.cierre_financiero_en ? "Ver cierre" : "Finalizar y pagar"}
+              {o.cierre_financiero_en ? "Ver cierre" : "Finalizar"}
             </Link>}
             {botonEstado(o)}
             {o.estado === "realizado" && botonArchivo(o.id, false)}

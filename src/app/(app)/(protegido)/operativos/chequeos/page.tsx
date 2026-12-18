@@ -134,7 +134,7 @@ export default async function ChequeosPage({ searchParams }: {
           <div className="flex flex-wrap gap-3 text-sm font-semibold text-brand-dark">
             {f.conSaldo > 0 && <Link className="underline" href={`/cobros?op=${f.sede.id}&ver=deben`}>Ver a quién cobrar ({f.conSaldo})</Link>}
             <Link className="underline" href={`/entregas?chequeo=${chequeo.id}&op=${f.sede.id}`}>Ver pedidos</Link>
-            <Link className="underline" href={`/operativos/${f.sede.id}/cierre`}>Finalizar y pagar</Link>
+            <Link className="underline" href={`/operativos/${f.sede.id}/cierre`}>Finalizar</Link>
           </div>
         </li>
       ))}</ul>

@@ -44,7 +44,7 @@ describe("Sueldos por operativo", () => {
     const grupal = { persona: "madre", monto: 4000, fecha: "2026-11-26" };
     const inicial = calcular([grupal]).filas[0];
     expect(inicial.pagado.madre).toBe(2150);
-    expect(cierrePorConfirmar(inicial)).toMatch(/sueldos pendientes/);
+    expect(cierrePorConfirmar(inicial)).toBeNull(); // los sueldos se pagan en Caja, no bloquean el cierre
     const pagos = PERSONAS_REPARTO.filter(p => p !== "ahorro")
       .map(persona => ({ persona, monto: inicial.pendiente[persona], operativo_id: "a", fecha: "2026-11-27" }));
     const retiros = [...pagos, grupal];

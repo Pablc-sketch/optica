@@ -2,8 +2,7 @@ import Link from "next/link";
 import { clp } from "@/lib/clp";
 import { rutaReparto, type cargarRepartoOperativo } from "@/lib/datos-caja-chequeo";
 import { etiquetasReparto } from "@/lib/etiquetas-reparto";
-import { sueldosRegistrables } from "@/lib/datos-reparto-disponible";
-import { cierrePorConfirmar, PERSONAS_SUELDO } from "@/lib/reparto-operativos";
+import { cierrePorConfirmar } from "@/lib/reparto-operativos";
 import { finalizarSueldosOperativo } from "@/lib/actions/reparto";
 import CajaFormulario from "./caja-formulario";
 import SueldosReparto from "./sueldos-reparto";
@@ -19,9 +18,8 @@ export default function ResumenReparto({ resumen, operativo, version }: {
   const nombres = etiquetasReparto(datos.tenant?.reparto_etiquetas);
   const pendiente = cierrePorConfirmar(fila);
   const cierre = fila.sede.cierre_financiero_en && !pendiente && !datos.retirosSinAsignar;
-  const limite = sueldosRegistrables(datos);
-  const registro = version && !datos.retirosSinAsignar && fila.porCobrar === 0
-    ? { ambito: "operativo" as const, id: operativo, version, limite } : undefined;
+  // Sin botón para pagar sueldos aquí: se pagan por sueldo en Caja, no por operativo.
+  const registro = undefined;
 
   return <section id="sueldos" className="scroll-mt-20 space-y-3 rounded-2xl bg-white p-4 shadow-sm">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -59,18 +57,16 @@ export default function ResumenReparto({ resumen, operativo, version }: {
       Hay retiros sin asociar. <Link href="/reportes#retiros" className="underline">Conciliar en Reportes</Link>
     </p>}
     {version === undefined && <Link href={`/operativos/${operativo}/cierre#sueldos`} className="inline-block rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white">
-      {cierre ? "Ver cierre" : "Finalizar y pagar"}
+      {cierre ? "Ver cierre" : "Finalizar"}
     </Link>}
     {version !== undefined && !cierre && !datos.retirosSinAsignar && <>
       {fila.porCobrar > 0 && <Link href={`/cobros?op=${operativo}&ver=deben`} className="inline-block text-sm font-semibold underline">Cobrar saldos pendientes</Link>}
-      {fila.porCobrar === 0 && PERSONAS_SUELDO.some(p => fila.pendiente[p] > 0 && limite[p] === 0)
-        && <p className="text-sm text-amber-800">Los cobros disponibles del chequeo todavía no cubren todos los sueldos.</p>}
       {version === null && <p className="text-sm">La caja cambió. Recarga el cierre para continuar.</p>}
       {!pendiente && version !== null && <CajaFormulario guardar={finalizarSueldosOperativo} texto="Finalizar operativo">
         <input type="hidden" name="operativo" value={operativo} />
         <input type="hidden" name="version" value={version} />
       </CajaFormulario>}
     </>}
-    <Link href={rutaReparto(chequeo)} className="inline-block text-sm font-semibold underline">Ver reparto en Caja</Link>
+    <Link href={rutaReparto(chequeo)} className="inline-block text-sm font-semibold underline">Pagar sueldos en Caja</Link>
   </section>;
 }

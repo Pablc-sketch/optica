@@ -78,6 +78,7 @@ export type RepartoOperativo = ReturnType<typeof repartoPorOperativo>[number];
 
 export function cierrePorConfirmar(sede: RepartoOperativo) {
   if (sede.porCobrar > 0) return "Todavía hay ventas por cobrar en este operativo.";
-  if (PERSONAS_SUELDO.some(persona => sede.pendiente[persona] > 0)) return "Registra los sueldos pendientes del operativo.";
+  // Los sueldos no se pagan por operativo sino por sueldo, en Caja (regla
+  // de Pablo): un operativo se finaliza aunque sus sueldos sigan por pagar.
   return null;
 }
