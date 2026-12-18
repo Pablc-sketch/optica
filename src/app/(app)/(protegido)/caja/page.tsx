@@ -1,3 +1,4 @@
+import { PanelMensual } from "@/components/panel-mensual";
 import CabeceraPagina from "@/components/cabecera-pagina";
 import { esPilotoTerreno } from "@/lib/piloto-terreno";
 import Link from 'next/link';
@@ -46,6 +47,16 @@ export default async function Caja({ searchParams }: {
   const navegacion = <nav aria-label="Finanzas" className="grid grid-cols-4 gap-2 sm:grid-cols-8">{vistas.map(([clave,nombre]) => <Link key={clave} href={clave === 'inicio' ? '/caja' : `/caja?ver=${clave}`} aria-current={vista===clave?'page':undefined} className={`rounded-xl px-3 py-2.5 text-center text-sm font-semibold ${vista===clave?'bg-sidebar-active text-white':'bg-white shadow-sm hover:bg-sky-50'}`}>{nombre}</Link>)}</nav>;
   const guardado = params.guardado === '1' && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-emerald-900">Registro guardado.</p>;
 
+  if (tenantId === process.env.MERCADOPAGO_TENANT_ID && (vista === 'inicio' || vista === 'mes' || vista === 'sueldos')) {
+    const hoy = hoyEnChile();
+    const mes = /^20\d\d-(0[1-9]|1[0-2])$/.test(params.mes ?? '') && params.mes! <= hoy.slice(0,7) ? params.mes! : hoy.slice(0,7);
+    const panel = await PanelMensual({db:supabase,tenant:tenantId,hoy,mes,vista}).catch(() => null);
+    return <div className="mx-auto flex max-w-6xl flex-col gap-4 pb-6">
+      <CabeceraPagina seccion="Operación" titulo={vista === 'sueldos' ? 'Sueldos mensuales' : 'Caja'} acciones={<ActualizarCajaMercadoPago compacto />} />
+      {navegacion}{guardado}
+      {panel ?? <p role="alert" className="rounded-xl bg-amber-50 p-4">No se pudo verificar el cierre. Actualiza o revisa <Link className="underline" href="/caja?ver=movimientos">Movimientos</Link> antes de retirar.</p>}
+    </div>;
+  }
   if (vista === 'inicio') {
     const hoy = hoyEnChile();
     // Si la portada nueva falla, la caja sigue usable desde Resumen.
@@ -111,7 +122,7 @@ export default async function Caja({ searchParams }: {
         {navegacion}
         {guardado}
         {ambito && datos && saldos
-          ? <CajaDelChequeo chequeo={ambito.chequeo} opciones={chequeos} sedes={ambito.sedes} datos={datos}
+          ? <CajaDelChequeo mensual={tenantId === process.env.MERCADOPAGO_TENANT_ID} chequeo={ambito.chequeo} opciones={chequeos} sedes={ambito.sedes} datos={datos}
             hoy={hoy} saldos={saldos} version={version} abrirDetalle={params.guardado !== undefined} />
           : <p role="alert" className="rounded-xl bg-red-50 p-4">No se pudo calcular el reparto. Recarga para reintentar.</p>}
       </div>;

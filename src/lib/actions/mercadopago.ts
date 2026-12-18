@@ -13,7 +13,7 @@ import { hoyEnChile, inicioDelDia } from '@/lib/fechas';
 export async function actualizarArchivoMercadoPago(): Promise<{ ok: boolean; mensaje: string }> {
   const { tenantId } = await requerirPerfil({ roles: ['admin'], suscripcion: true });
   try {
-    const [archivo] = await Promise.allSettled([sincronizarMercadoPago(tenantId), sincronizarOrdenesPoint(tenantId), actualizarSaldoPorReporte(tenantId)]);
+    const [archivo, , saldo] = await Promise.allSettled([sincronizarMercadoPago(tenantId), sincronizarOrdenesPoint(tenantId), actualizarSaldoPorReporte(tenantId)]);
     if (archivo.status === 'rejected') throw new Error('Archivo de pagos pendiente');
     const r=archivo.value;
     revalidatePath('/configuracion/integraciones');
@@ -21,6 +21,8 @@ export async function actualizarArchivoMercadoPago(): Promise<{ ok: boolean; men
     revalidatePath('/caja/mercadopago');
     revalidatePath('/caja');
     revalidatePath('/cobros');
+    if (r.estado === 'correcto' && (saldo.status === 'rejected' || saldo.value?.estado !== 'verificado'))
+      return { ok: true, mensaje: 'Cobros actualizados. Saldo pendiente de verificar. Revisa la hora del reporte.' };
     return { ok: r.estado !== 'no_configurado', mensaje: r.estado === 'correcto' ? 'Archivo actualizado.' : r.estado === 'en_curso' ? 'La actualización ya está en curso.' : 'Esta óptica no tiene Mercado Pago vinculado.' };
   } catch {
     return { ok: false, mensaje: 'No se pudo actualizar. Se conservan los datos guardados y se reintentará automáticamente.' };

@@ -26,7 +26,7 @@ export default function ActualizarCajaMercadoPago({ compacto = false }: { compac
       {!compacto && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={automatico} onChange={e => setAutomatico(e.target.checked)} />Autoactualizar</label>}
       <button disabled={pendiente} onClick={() => iniciar(async () => {
         setMensaje('');
-        try { const r = await actualizarArchivoMercadoPago(); setMensaje(compacto && r.ok ? '' : r.mensaje); router.refresh(); }
+        try { const r = await actualizarArchivoMercadoPago(); setMensaje(r.mensaje); router.refresh(); }
         catch { setMensaje('No se pudo actualizar. Vuelve a intentar.'); }
       })} className="rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{pendiente ? 'Actualizando…' : compacto ? 'Actualizar' : 'Actualizar ahora'}</button>
     </div>
