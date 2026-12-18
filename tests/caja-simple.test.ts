@@ -263,3 +263,22 @@ describe("laboratorio repetido", () => {
     expect(a.some(x => x.tipo === "laboratorio_repetido")).toBe(true);
   });
 });
+import { libroAlCorte, ocurrioDespues } from "../src/lib/caja-simple";
+describe("un conteo vale lo que se contó", () => {
+  const corte = "2026-12-17T16:19:05Z"; // 13:19 en Chile
+  it("un gasto de noviembre anotado después del conteo no baja lo contado", () => {
+    const movs = [{ monto: -52000, fecha: "2026-11-23", anotado: "2026-12-17T23:17:39Z" },
+      { monto: -52000, fecha: "2026-11-24", anotado: "2026-12-17T23:17:39Z" }];
+    const libroAhora = 636691;
+    const c = conciliarCuenta([{ real: 347000, libro: libroAlCorte(libroAhora, movs, corte), en: corte }], libroAhora, "2026-12-17");
+    expect(c.real).toBe(347000);
+  });
+  it("un cobro en efectivo después del conteo sí se suma", () => {
+    expect(libroAlCorte(100000, [{ monto: 20000, fecha: "2026-12-17T20:00:00Z" }], corte)).toBe(80000);
+  });
+  it("un gasto del mismo día se decide por cuándo se anotó", () => {
+    expect(ocurrioDespues({ fecha: "2026-12-17", anotado: "2026-12-17T12:00:00Z" }, corte)).toBe(false);
+    expect(ocurrioDespues({ fecha: "2026-12-17", anotado: "2026-12-17T18:00:00Z" }, corte)).toBe(true);
+    expect(ocurrioDespues({ fecha: "2026-12-18" }, corte)).toBe(true);
+  });
+});
