@@ -69,7 +69,7 @@ export type CuentaConciliada = {
   motivo: string;
 };
 
-const diaChile = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago" }).format(new Date(iso));
+export const diaChile = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago" }).format(new Date(iso));
 
 // Conciliación de UNA cuenta al mismo corte. El libro (lo que dice Lentia)
 // parte en cero cuando empezó Lentia y suma entradas menos salidas, así que
@@ -94,6 +94,25 @@ export function conciliarCuenta(
   const estado: EstadoCuenta = Math.abs(diferencia) <= tolerancia ? "cuadra" : diferencia > 0 ? "sobra" : "falta";
   return { real, lentia: libroAhora, diferencia, nueva, lecturaEn: ultima.en, estado,
     motivo: estado === "cuadra" ? "Calza con Lentia." : estado === "sobra" ? "Hay más de lo que dice Lentia." : "Hay menos de lo que dice Lentia." };
+}
+
+// Un conteo es lo que había en ese momento. Para llevarlo a hoy solo se
+// suman los movimientos que ocurrieron DESPUÉS del conteo, según su fecha,
+// no según cuándo se anotaron en Lentia. Un gasto de noviembre anotado
+// después del conteo ya estaba fuera del sobre cuando se contó.
+// fecha: día (AAAA-MM-DD) o instante ISO; anotado: cuándo se registró, para
+// desempatar un movimiento del mismo día del conteo.
+export type MovimientoCaja = { monto: number; fecha: string; anotado?: string | null };
+export function ocurrioDespues(m: { fecha: string; anotado?: string | null }, corte: string) {
+  if (m.fecha.length > 10) return Date.parse(m.fecha) > Date.parse(corte);
+  const dia = diaChile(corte);
+  if (m.fecha !== dia) return m.fecha > dia;
+  return m.anotado ? Date.parse(m.anotado) > Date.parse(corte) : false;
+}
+// Libro al momento del conteo = libro de ahora menos lo que pasó después.
+// monto: + entra al sobre, − sale del sobre.
+export function libroAlCorte(libroAhora: number, movimientos: MovimientoCaja[], corte: string) {
+  return libroAhora - movimientos.filter(m => ocurrioDespues(m, corte)).reduce((s, m) => s + m.monto, 0);
 }
 
 // La caja total cuadra solo si CADA cuenta cuadra. Nunca se compensan.

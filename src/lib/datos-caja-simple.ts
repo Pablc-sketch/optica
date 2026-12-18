@@ -9,7 +9,8 @@ import { restarDias } from "./fechas";
 import { gastosDeOperativo, type GastosOperativo } from "./gastos-operativo";
 import type { Chequeo, SedeChequeo } from "./chequeos";
 import { alertasCaja, claseGasto, conciliarCuenta, estadoCaja, gastosPorCategoria, ventaConIva,
-  listaPorCuadrar, rentabilidad, costosReales, sueldosHastaHoy, type GastoSimple, type Lectura } from "./caja-simple";
+  listaPorCuadrar, rentabilidad, costosReales, sueldosHastaHoy, diaChile, libroAlCorte, type GastoSimple, type Lectura,
+  type MovimientoCaja } from "./caja-simple";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
 const uno = <T,>(v: T | T[] | null | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
@@ -39,11 +40,46 @@ export async function cargarCuentas(supabase: Cliente, tenantId: string, hoy: st
   const s = cuenta.saldo;
   if (s.estado === "disponible") { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.consultadoEn }); origenMP = "mercadopago"; }
   else if (s.estado === "reporte") { lecturasMP.push({ real: s.disponible, libro: libro.hayDigital, en: s.hasta }); origenMP = "reporte"; }
-  const lecturasEf: Lectura[] = (conteos.data ?? []).map(c => ({ real: Number(c.contado), libro: Number(c.esperado), en: c.created_at }));
+  // El "esperado" guardado con cada conteo cambia si después se anota un
+  // gasto viejo. Se recalcula el libro al momento del conteo con la fecha de
+  // cada movimiento, así un conteo siempre vale lo que se contó.
+  const movsEf = conteos.data?.length ? await movimientosEfectivo(supabase, tenantId,
+    diaChile(conteos.data.at(-1)!.created_at)) : [];
+  const lecturasEf: Lectura[] = (conteos.data ?? []).map(c => ({ real: Number(c.contado),
+    libro: movsEf ? libroAlCorte(libro.hayEfectivo, movsEf, c.created_at) : Number(c.esperado), en: c.created_at }));
   const mp = conciliarCuenta(lecturasMP, libro.hayDigital, hoy, 1000);
   const efectivo = conciliarCuenta(lecturasEf, libro.hayEfectivo, hoy, 0);
   return { libro, mp, efectivo, total: estadoCaja(mp, efectivo), origenMP,
     reporteMP: { estado: cuenta.reporteEstado ?? null, error: cuenta.reporteError ?? null, saldo: s } };
+}
+
+// Movimientos de efectivo desde un día (incluido): + entra al sobre, − sale.
+// Mismas reglas que caja_global. null si alguna lectura falla.
+async function movimientosEfectivo(supabase: Cliente, tenantId: string, desde: string): Promise<MovimientoCaja[] | null> {
+  const [abonos, gastos, retiros, movs, devs] = await Promise.all([
+    leerTodas((a, b) => supabase.from("pagos_abonos").select("id,monto,fecha,medio_pago,ventas!inner(anulada)").eq("tenant_id", tenantId)
+      .eq("ventas.anulada", false).or("medio_pago.eq.efectivo,medio_pago.is.null").gte("fecha", `${desde}T00:00:00-04:00`).order("id").range(a, b)),
+    leerTodas((a, b) => supabase.from("gastos_globales").select("id,monto,fecha,created_at").eq("tenant_id", tenantId)
+      .eq("caja", "efectivo").gte("fecha", desde).order("id").range(a, b)),
+    leerTodas((a, b) => supabase.from("retiros_sueldo").select("id,monto,fecha,created_at").eq("tenant_id", tenantId)
+      .eq("caja", "efectivo").gte("fecha", desde).order("id").range(a, b)),
+    leerTodas((a, b) => supabase.from("caja_movimientos").select("id,monto,tipo,caja,fecha,created_at").eq("tenant_id", tenantId)
+      .gte("fecha", desde).order("id").range(a, b)),
+    leerTodas((a, b) => supabase.from("devoluciones_venta").select("id,monto,devuelto_en").eq("tenant_id", tenantId)
+      .eq("caja", "efectivo").gte("devuelto_en", `${desde}T00:00:00-04:00`).order("id").range(a, b)),
+  ]);
+  if (abonos.error || gastos.error || retiros.error || movs.error || devs.error) return null;
+  type Fila = { monto: number; fecha: string; created_at?: string | null };
+  const salida = (r: Fila) => ({ monto: -Number(r.monto), fecha: String(r.fecha), anotado: r.created_at ?? null });
+  return [
+    ...(abonos.data ?? []).map(r => ({ monto: Number(r.monto), fecha: String(r.fecha) })),
+    ...(gastos.data ?? []).map(salida), ...(retiros.data ?? []).map(salida),
+    ...(movs.data ?? []).flatMap(r => {
+      const sale = r.tipo === "deposito" ? Number(r.monto) : r.tipo === "retiro" ? -Number(r.monto) : r.caja === "efectivo" ? Number(r.monto) : 0;
+      return sale ? [{ monto: -sale, fecha: String(r.fecha), anotado: r.created_at }] : [];
+    }),
+    ...(devs.data ?? []).map(r => ({ monto: -Number(r.monto), fecha: String(r.devuelto_en) })),
+  ];
 }
 
 // Chequeos y operativos sueltos (sin chequeo), cada suelto como su propio
