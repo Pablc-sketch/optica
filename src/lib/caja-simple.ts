@@ -410,8 +410,7 @@ export function listaPorCuadrar(alertas: Alerta[], extra: { fidesSinConfirmar?: 
       case "dia_sin_gastos":
         r.push({ clave, gravedad: "media", href: a.operativoId ? `/operativos/${a.operativoId}/cierre#costos` : "/operativos", detalle: a.texto,
           titulo: `Faltan gastos del día en ${nombre(a.operativoId)}` }); break;
-      case "iva_estimado":
-        r.push({ clave, gravedad: "media", href: "/impuestos", detalle: a.texto, titulo: "Anotar el IVA real del mes (F29)" }); break;
+      // iva_estimado no entra: el IVA se anota por mes en Impuestos, no por chequeo.
       default: break; // fides_sin_confirmar va por sede; descuadres_opuestos ya está en cada cuenta
     }
   });
@@ -454,11 +453,14 @@ export function costosReales(e: {
       s => e.labLentia[s.id] ?? 0, s => s.costo_fides_real ?? porSede(s.id, "pago_laboratorio")),
     fila("gastos", "Gastos del día", `${e.resumen}#gastos`, "Equipos, comida, bencina, ayudante. Real: lo anotado como gasto.",
       s => s.gastosLentia, s => porSede(s.id, "gasto")),
-    { clave: "iva", titulo: "IVA", lentia: ivaIncluido(e.conTarjeta ?? e.vendido), real: e.ivaDeclarado, faltan: e.ivaDeclarado === null ? ["F29 del mes"] : [],
-      href: "/impuestos", ayuda: "Lentia usa 19/119 de lo cobrado con tarjeta (débito y crédito). Real: el F29 que declaras.", diferencia: 0 },
   ];
+  // El IVA no se anota por operativo: se paga y se anota por mes en
+  // Impuestos (regla de Pablo). Aquí solo se informa, no deja la utilidad
+  // "provisoria" ni pide anotar nada en el chequeo.
+  const iva: CostoComparado = { clave: "iva", titulo: "IVA", lentia: ivaIncluido(e.conTarjeta ?? e.vendido), real: e.ivaDeclarado, faltan: [],
+    href: "/impuestos", ayuda: "Se anota por mes en Impuestos, cuando lo pagan.", diferencia: 0 };
   const diferencia = Object.values(ajuste).reduce((s, x) => s + x, 0);
-  return { filas, ajustePorSede: ajuste, utilidad: e.utilidad + diferencia, provisoria: filas.some(f => f.faltan.length > 0) };
+  return { filas, iva, ajustePorSede: ajuste, utilidad: e.utilidad + diferencia, provisoria: filas.some(f => f.faltan.length > 0) };
 }
 
 // Cómo van los sueldos hasta hoy con la venta, los gastos reales y el IVA.

@@ -140,6 +140,10 @@ export default function CajaSimple({ d, hoy }: { d: Datos; hoy: string }) {
           <h3 className="font-semibold">Gasto real</h3>
           <p className="text-xs text-slate-500">Cuenta lo que ustedes anotaron. Lo que calcula Lentia sale al lado solo para comparar.</p>
           <ul className="mt-1 flex flex-col divide-y text-sm">{d.costos.filas.map(f => <CostoReal key={f.clave} f={f} />)}</ul>
+          <Link href="/impuestos" className="mt-2 flex items-baseline justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 hover:bg-sky-50">
+            <span>El IVA no se anota por operativo: se anota por mes, cuando lo pagan.</span>
+            <span className="shrink-0 font-semibold text-sky-800">IVA por mes →</span>
+          </Link>
         </div>}
 
         {d.sueldos && <div className="rounded-3xl bg-white p-5 shadow-sm">

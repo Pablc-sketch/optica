@@ -239,10 +239,10 @@ describe("costosReales: manda lo anotado", () => {
     expect(r.provisoria).toBe(true);
   });
   it("IVA: Lentia 19/119 de lo vendido; real solo con F29", () => {
-    const iva = r.filas.find(f => f.clave === "iva")!;
+    const iva = r.iva; expect(r.filas.some(f => f.clave === "iva")).toBe(false);
     expect(iva.lentia).toBe(190000); expect(iva.real).toBe(null);
     const conF29 = costosReales({ sedes: [], labLentia: {}, gastos: [], vendido: 1190000, ivaDeclarado: 120000, utilidad: 0, resumen: "" });
-    expect(conF29.filas.find(f => f.clave === "iva")!.real).toBe(120000);
+    expect(conF29.iva.real).toBe(120000);
   });
   it("costo_fides_real anotado manda sobre los pagos", () => {
     const x = costosReales({ sedes: [{ ...sedes[0], costo_fides_real: 120000 }], labLentia: { a: 200000 }, gastos, vendido: 0, ivaDeclarado: null, utilidad: 0, resumen: "" });
@@ -273,11 +273,11 @@ describe("IVA solo sobre cobros con tarjeta", () => {
   });
   it("la estimación de Lentia usa lo cobrado con tarjeta", () => {
     const r = costosReales({ sedes: [], labLentia: {}, gastos: [], vendido: 1190000, conTarjeta: 119000, ivaDeclarado: null, utilidad: 0, resumen: "" });
-    expect(r.filas.find(f => f.clave === "iva")?.lentia).toBe(19000);
+    expect(r.iva.lentia).toBe(19000);
   });
   it("Chequeo 1: 1.742.945 con tarjeta da 278.285", () => {
     const r = costosReales({ sedes: [], labLentia: {}, gastos: [], vendido: 4536820, conTarjeta: 1742945, ivaDeclarado: null, utilidad: 0, resumen: "" });
-    expect(r.filas.find(f => f.clave === "iva")?.lentia).toBe(278285);
+    expect(r.iva.lentia).toBe(278285);
   });
 });
 
