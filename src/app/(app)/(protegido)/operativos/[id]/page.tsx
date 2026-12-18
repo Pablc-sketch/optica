@@ -467,6 +467,7 @@ export default async function DetalleOperativo({ params }: { params: Promise<{ i
           {(rol === "admin" || rol === "clinico") && <Link href={`/pacientes?op=${operativo.id}`} className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-brand-dark">Atención en terreno</Link>}
           {rol === "admin" && operativo.chequeo_id && <Link href={`/operativos/chequeos?chequeo=${operativo.chequeo_id}`} className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-brand-dark">Ver chequeo</Link>}
           {puedeVender && <Link href={`/ventas?op=${operativo.id}`} className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-brand-dark">Punto de venta</Link>}
+          {puedeVender && <Link href={`/operativos/${operativo.id}/entrega`} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">📦 Abrir entrega</Link>}
           <a
             href={linkWsp}
             target="_blank"
