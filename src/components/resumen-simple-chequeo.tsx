@@ -66,7 +66,7 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
       <div className="rounded-2xl border border-tinta/15 bg-white p-4 shadow-sm">
         <dt className="text-sm font-semibold">Total vendido</dt>
         <dd className="text-2xl font-bold tabular-nums">{clp(c.vendido)}</dd>
-        <dd className="text-xs text-tinta-suave">Cobrado + por cobrar</dd>
+        <dd className="text-xs text-tinta-suave">Importe de las ventas vigentes</dd>
       </div>
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950 shadow-sm">
         <dt className="text-sm font-semibold">Por cobrar</dt>
@@ -91,15 +91,17 @@ export default function ResumenSimpleChequeo({ chequeo, datos, saldos }: {
       {c.cuentaSegunLentia !== null && <Fila titulo="Según lo registrado en Lentia" valor={c.cuentaSegunLentia}
         nota="Cobros con tarjeta y transferencia − comisiones − gastos y retiros pagados desde la cuenta" />}
       {c.diferenciaCuenta !== null && c.diferenciaCuenta !== 0 && <div className="py-2">
-        <Fila titulo={c.diferenciaCuenta < 0 ? "Falta en la cuenta" : "Sobra en la cuenta"} valor={Math.abs(c.diferenciaCuenta)}
-          nota={c.diferenciaCuenta < 0
-            ? `Salió plata que no está registrada: una compra, un retiro o una transferencia a otra cuenta. Regístrala en Gastos.${c.cuadreIncluyePorLiberar ? "" : " Parte puede ser venta con tarjeta que Mercado Pago aún no libera."}`
-            : "Entró plata que no está registrada como cobro o depósito."} fuerte />
+        <Fila titulo="Diferencia por conciliar" valor={c.diferenciaCuenta}
+          nota={c.cuadreIncluyePorLiberar
+            ? "Total de Mercado Pago menos el libro digital de toda la óptica. Revisa liquidaciones, comisiones reales y destino de las transferencias."
+            : "Saldo disponible según el último respaldo menos el libro digital actual de toda la óptica. Revisa la hora de corte, fondos por liberar y destino de las transferencias."} fuerte />
       </div>}
       {c.cuentaPorLiberar > 0 && <Fila titulo="Mercado Pago aún no libera" valor={c.cuentaPorLiberar}
         nota="Ventas con tarjeta que todavía no llegan al saldo disponible" />}
       {c.efectivo !== null && <Fila titulo="Efectivo" valor={c.efectivo}
         nota={saldos.efectivoVerificado ? "Contado hoy" : "Según lo registrado · falta contarlo hoy"} />}
+      {saldos.devoluciones !== null && saldos.devoluciones > 0 && <Fila titulo="Por devolver a pacientes" valor={saldos.devoluciones}
+        nota="Son abonos de ventas anuladas de toda la óptica que siguen registrados en caja hasta que se confirme su devolución." />}
     </Recuadro>
 
     <Recuadro tono="rojo" titulo="Costos del chequeo" valor={c.gastos.total}

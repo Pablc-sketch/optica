@@ -1,4 +1,9 @@
 import { diaEnChile } from "./fechas";
+import type { SaldoMercadoPago } from "./mercadopago-saldo";
+
+export function saldoMercadoPagoParaCuadre(cuenta: SaldoMercadoPago, disponible: number | null) {
+  return cuenta.estado === "disponible" ? cuenta.total : disponible;
+}
 
 export function efectivoDesdeConteo(registrado:number,conteo?:{contado:number;esperado:number}|null){
  return conteo?conteo.contado+(registrado-conteo.esperado):null;

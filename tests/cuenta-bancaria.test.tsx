@@ -21,4 +21,10 @@ describe('comparación de la cuenta bancaria',()=>{
   const s=renderToStaticMarkup(await CuentaBancaria({tenantId:'prueba',registrado,cuenta:{...base,saldo:{estado:'no_habilitado'}}}));
   expect(s).toContain('Saldo bancario no disponible');expect(s).not.toContain('Diferencia por revisar');
  });
+ it('compara el libro con el total cuando hay fondos por liberar',async()=>{
+  const s=renderToStaticMarkup(await CuentaBancaria({tenantId:'prueba',registrado:{...registrado,saldo:180000},cuenta:{...base,saldo:{estado:'disponible',disponible:150000,total:180000,consultadoEn:'2026-11-01T12:00:00Z'}}}));
+  expect(s).toContain('$150.000');
+  expect(s).toContain('incluye fondos por liberar');
+  expect(s).toMatch(/Diferencia por revisar<\/dt><dd[^>]*>\$0<\/dd>/);
+ });
 });
