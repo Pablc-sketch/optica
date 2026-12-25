@@ -10,6 +10,31 @@ import { uuidAgenda } from '@/lib/agenda-terreno';
 import { CATEGORIAS_CAJA } from '@/lib/caja-operativo';
 
 export type ResultadoCaja = { error?: string };
+
+function actualizarMovimientosDeCaja() {
+  for (const ruta of ['/', '/caja', '/gastos', '/pagos', '/pagos/revisar', '/reportes', '/operativos', '/operativos/chequeos']) {
+    revalidatePath(ruta);
+  }
+}
+
+export async function anularRegistroReintegro(_: ResultadoCaja, f: FormData): Promise<ResultadoCaja> {
+  const movimiento = String(f.get('movimiento_id') ?? '');
+  const motivo = String(f.get('motivo') ?? '').trim();
+  if (!uuidAgenda.test(movimiento) || motivo.length < 3 || motivo.length > 250) {
+    return { error: 'Indica por qué se registró el pago por error.' };
+  }
+  try {
+    const { supabase } = await requerirPerfil({ roles: ['admin'], suscripcion: true });
+    const { error } = await supabase.rpc('anular_registro_reintegro', { p_movimiento: movimiento, p_motivo: motivo });
+    if (error) return { error: 'No se pudo corregir este reintegro. Recarga y verifica el registro.' };
+  } catch (error) {
+    if (error instanceof SinPermiso) return { error: error.message };
+    throw error;
+  }
+  actualizarMovimientosDeCaja();
+  redirect('/gastos?personal=1&guardado=1#adelantos-personales');
+}
+
 export async function registrarMovimientoCaja(_: ResultadoCaja, f: FormData): Promise<ResultadoCaja> {
   const { supabase, tenantId } = await requerirPerfil({ roles: ['admin'], suscripcion: true });
   const tipo = String(f.get('tipo') ?? ''), caja = String(f.get('caja') ?? '');
@@ -35,7 +60,7 @@ export async function registrarMovimientoCaja(_: ResultadoCaja, f: FormData): Pr
     const { error } = await supabase.from('caja_movimientos').insert({ id, tenant_id: tenantId, tipo, caja, fecha, monto, descripcion, gasto_id: gastoId });
     if (error && error.code !== '23505') return { error: tipo === 'devolucion' ? 'No se pudo guardar: revisa el saldo pendiente y la fecha del gasto.' : 'No se pudo guardar el movimiento. Vuelve a intentar.' };
   }
-  for (const ruta of ['/','/caja','/reportes','/gastos','/operativos/chequeos']) revalidatePath(ruta);
+  actualizarMovimientosDeCaja();
   const volver = String(f.get('volver_chequeo') ?? '');
   if (uuidAgenda.test(volver)) redirect(`/caja?chequeo=${volver}&guardado=1`);
   const operativo = String(f.get('volver_operativo') ?? '');

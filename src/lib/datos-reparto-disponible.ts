@@ -15,7 +15,7 @@ export async function saldosReparto(
   const [cuenta, caja, conteo, banco, deuda, devoluciones] = await Promise.all([
     leerEstadoCuenta(tenantId),
     supabase.rpc("caja_global").single(),
-    supabase.from("caja_conteos").select("contado,esperado,created_at")
+    supabase.from("caja_conteos_con_libro").select("contado,esperado:esperado_vigente,created_at")
       .eq("tenant_id", tenantId).order("created_at", { ascending: false }).order("id").limit(1),
     supabase.from("caja_saldos_confirmados").select("saldo,saldo_registrado,confirmado_en")
       .eq("tenant_id", tenantId).order("confirmado_en", { ascending: false }).order("id").limit(1),
@@ -45,17 +45,18 @@ export async function saldosReparto(
 export function disponibleDelReparto(datos: Datos, saldos: Awaited<ReturnType<typeof saldosReparto>>) {
   const { caja, sii } = datos;
   const { efectivo, efectivoVerificado, saldoConfirmado, deudaPersonal, devoluciones } = saldos;
-  if (datos.retirosSinAsignar || !sii || saldoConfirmado === null || efectivo === null || !efectivoVerificado ||
+  if (datos.retirosSinAsignar || !sii || datos.ivaMensualPendiente === null || saldoConfirmado === null || efectivo === null || !efectivoVerificado ||
       deudaPersonal === null || devoluciones === null) return null;
-  const iva = Math.max(caja.ivaPendienteCaja, sii.saldo);
+  const iva = Math.max(caja.ivaPendienteCaja, datos.ivaMensualPendiente ?? sii.saldo);
   const compromisos = caja.fidesPendiente + caja.marcosPendientes + caja.terrenoPendiente
-    + Math.max(deudaPersonal, caja.porReembolsar) + caja.comisionPendiente + iva + devoluciones;
-  return caja.pagableConCaja(deudaPersonal > 0 ? -caja.comisionPendiente : saldoConfirmado + efectivo - compromisos);
+    + Math.max(deudaPersonal, caja.porReembolsar) + caja.comisionPendiente + iva + devoluciones + caja.saldosAFavor;
+  return caja.pagableConCaja(deudaPersonal > 0 ? -caja.comisionPendiente
+    : Math.min(saldoConfirmado + efectivo - compromisos, caja.liquidoRegistrado - caja.comisionPendiente));
 }
 
 
 // Registra un pago ya efectuado. El banco puede haber procesado la salida
 // antes de que administración la anote. El límite es lo cobrado en Lentia.
 export function sueldosRegistrables(datos: Datos) {
-  return datos.caja.pagableConCaja(datos.caja.saldoTrasPagos);
+  return datos.caja.pagableConCaja(datos.caja.liquidoRegistrado - datos.caja.comisionPendiente);
 }
